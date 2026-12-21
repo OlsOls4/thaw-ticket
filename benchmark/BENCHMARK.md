@@ -1,6 +1,6 @@
 # Self-Approval Resistance Benchmark — v0.1 (reference simulation)
 
-**Status: DRAFT. Not yet published. No external claims until Olly approves.**
+**Status: published 21 Dec 2026 (pre-sprint build, disclosed).**
 Simulation: `python3 run_benchmark.py` (stdlib-only, deterministic, no network, no real funds).
 Outputs: `results.json`, `results-table.md`. Last run 21 Dec 2026, self-check passed.
 **Devnet run (21 Dec 2026): the same 8 attacks + 2 controls executed against the deployed
