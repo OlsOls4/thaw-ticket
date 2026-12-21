@@ -1,0 +1,19 @@
+{
+ "name": "thaw-integrations",
+ "version": "1.0.0",
+ "description": "",
+ "main": "index.js",
+ "scripts": {
+  "test": "node --test tests-client.test.mjs mcp/tests/mcp.test.mjs sak-plugin/tests/plugin.test.mjs fuzz-vault-encoding.test.mjs"
+ },
+ "keywords": [],
+ "author": "",
+ "license": "ISC",
+ "dependencies": {
+  "@solana/spl-token": "^0.4.15",
+  "@solana/web3.js": "^1.99.0",
+  "zod": "^3.25.76"
+ },
+ "private": true,
+ "type": "module"
+}

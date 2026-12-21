@@ -1,0 +1,14 @@
+{
+  "name": "solana-agent-kit-plugin-thaw",
+  "version": "0.1.0",
+  "description": "Solana Agent Kit plugin: in-cap agent payments on devnet, over-cap freezes for human thaw (thaw-vault). Prepared locally; not yet submitted upstream.",
+  "type": "module",
+  "main": "src/index.mjs",
+  "exports": { ".": "./src/index.mjs" },
+  "files": ["src", "examples", "README.md"],
+  "scripts": { "test": "node --test tests/*.test.mjs" },
+  "peerDependencies": { "solana-agent-kit": "^2.0.0", "zod": "^3.23.8" },
+  "engines": { "node": ">=18" },
+  "keywords": ["solana-agent-kit", "plugin", "agent-payments", "human-approval", "devnet"],
+  "license": "MIT"
+}

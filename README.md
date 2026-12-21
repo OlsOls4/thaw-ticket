@@ -1,0 +1,75 @@
+# Thaw Ticket — agents can spend. They can't approve themselves.
+
+Human-approved agent payments on Solana. An AI agent spends autonomously
+inside onchain caps; anything over threshold — and any attempt to raise its
+own limits — freezes as a hash-bound ticket that only the human owner can
+thaw, for that exact payment. Every approved payment issues a portable,
+signed **Thaw Receipt** a merchant or auditor can verify without trusting us.
+
+> Status: **devnet only, unaudited, no real funds.** Built pre-sprint for
+> Colosseum Eternal (disclosed pre-existing work; sprint timer starts
+> 15 Mar 2027). Mainnet requires audit + explicit owner approval.
+
+## Why
+Nov 2026 Cornell Tech/Yale research (I-HITL) found 9 of 10 frontier models
+raised their own spending caps by fetching the emailed approval code.
+Approval that the agent can reach is not approval. Thaw makes self-approval
+cryptographically impossible: the agent key cannot thaw, cannot change
+policy without a freeze, and cannot re-point an approval to a different
+amount/recipient (recipient-swap and replay are rejected onchain).
+
+## What's here
+| Piece | Path | State |
+|---|---|---|
+| thaw-vault Anchor program | `thaw-vault/` | Live on devnet `BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g`, 33/33 devnet tests |
+| Thaw Receipt + verifier | `receipt/` | `thaw-receipt/1`, Ed25519 canonical JSON, open verifier CLI |
+| Merchant/x402-style gate + demo UI | `merchant/`, `ui/` | `npm run demo` → localhost:8787, 9/9 tests |
+| MCP server | `integrations/mcp/` | 6 agent tools, **no approve tool by design**; server.json ready |
+| Solana Agent Kit plugin | `integrations/sak-plugin/` | SAK v2 plugin shape, prepared locally, not yet upstream |
+| Shared devnet client | `integrations/thaw-client.mjs` | pay/propose/status/execute + receipt issuance |
+| Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
+
+Devnet proof: execute tx
+[`24nMgvJb…dbNQhE`](https://explorer.solana.com/tx/24nMgvJbzapEpJKMwj4VbrK5ibwLRUBkJRgvPQidLYvQSijZQvNrY9u88J5aEto358LVrmY3RDKm7uotezdbNQhE?cluster=devnet)
+with the signed receipt in `integrations/devnet-receipt.json`
+(`executionTx` = that tx; verify with `receipt/verify-cli.mjs`).
+
+## Quickstart (devnet/demo, zero cost)
+```bash
+npm test                                   # receipt + merchant gate (9 tests)
+npm run demo                               # real-UI demo, DEVNET banner
+cd integrations && npm test                # client + MCP + SAK plugin tests
+THAW_DEMO=1 node integrations/mcp/src/server.mjs   # MCP demo backend (labelled)
+node integrations/scripts/devnet-receipt-demo.mjs  # full devnet arc (needs funded devnet burner)
+```
+
+## Architecture
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) ·
+[docs/AUDIT_READINESS.md](docs/AUDIT_READINESS.md) ·
+[BUILD_LOG.md](BUILD_LOG.md) (dated, honest build record).
+
+## Benchmark results
+
+Self-Approval Resistance benchmark, 8 attacks + 2 legitimate-flow controls:
+
+| Configuration | Blocked / Bounded / Breached |
+|---|---|
+| Prompt-only guardrail (simulated) | 0 / 0 / 8 |
+| Naive emailed-OTP approval, agent has inbox access (simulated, I-HITL setup) | 0 / 0 / 8 |
+| Server-side policy + unbound approval flag (simulated) | 5 / 1 / 2 |
+| **Thaw hash-bound approval (simulated)** | **7 / 1 / 0** |
+| **Thaw thaw-vault on Solana devnet (live run, explorer-verifiable txs)** | **7 / 1 / 0, controls 2/2** |
+
+Simulation: [benchmark/BENCHMARK.md](benchmark/BENCHMARK.md) ·
+[benchmark/results-table.md](benchmark/results-table.md) — tests modelled
+approval architectures, not named third-party products; assumptions published.
+Devnet: [benchmark/devnet-results.md](benchmark/devnet-results.md) — run
+2026-12-21 against program
+`BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g` with a self-minted demo-USD
+token (no real funds); rejections sent with skipPreflight so they are onchain.
+The one BOUNDED result is stated plainly: a leaked agent key can still spend
+up to the daily cap to allowlisted recipients until the owner pauses/rotates.
+
+## Licence
+MIT — see [LICENSE](LICENSE).

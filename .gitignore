@@ -1,0 +1,30 @@
+# Secrets / keys — never publish
+keys/
+*.keypair.json
+*-keypair.json
+.env
+.env.*
+!.env.example
+# Build / tooling
+toolchain/
+tmp/
+node_modules/
+target/
+test-ledger/
+.surfpool/
+*.log
+# Binary assets (snapshot push is UTF-8 only)
+*.png
+# Internal strategy / traction working files (not part of public product repo)
+PLAN.md
+traction/crm.md
+traction/targets.md
+traction/outreach-templates.md
+traction/teaser-post.md
+traction/market.md
+traction/launch-sequence.md
+traction/integration-plan.md
+traction/waitlist-spec.md
+traction/loi-template.md
+traction/launch-log.md
+submission/

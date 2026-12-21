@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thaw Ticket — agents can spend, they can't approve themselves</title>
+<style>
+ :root{--bg:#0a0f1e;--card:#121a30;--line:#27335c;--ink:#eef1fb;--muted:#a7b2d6;--blue:#5b7cfa;--green:#4ade80;--red:#f87171;--amber:#fbbf24}
+ *{box-sizing:border-box} body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);margin:0;padding:20px 24px 32px;max-width:1040px;margin-inline:auto;line-height:1.45}
+ .banner{background:#7c2d12;color:#fff;padding:9px 16px;border-radius:8px;font-weight:700;letter-spacing:.05em;font-size:14px;text-align:center}
+ h1{font-size:32px;letter-spacing:-.02em;margin:14px 0 4px} .sub{color:var(--muted);font-size:16px;max-width:880px;margin-bottom:12px}
+ .sub b{color:var(--ink)}
+ .steps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:0;list-style:none}
+ .steps li{flex:1;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;color:var(--muted)}
+ .steps li b{display:block;font-size:15px;color:var(--muted)}
+ .steps li.on{border-color:var(--amber);color:var(--ink)} .steps li.on b{color:var(--amber)}
+ .steps li.done{border-color:#14532d} .steps li.done b{color:var(--green)}
+ .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px} @media(max-width:760px){.grid{grid-template-columns:1fr}}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+ .card h2{margin:0 0 12px;font-size:18px;letter-spacing:-.01em}
+ .item{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+ .item:first-of-type{border-top:0}
+ .price{font-size:21px;font-weight:750;white-space:nowrap} .item .name{flex:1}
+ .pill{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
+ .pill.auto{background:#14532d;color:#bbf7d0} .pill.freeze{background:#713f12;color:#fde68a}
+ button{background:var(--blue);color:#fff;border:0;border-radius:9px;padding:11px 16px;font-size:15px;font-weight:600;cursor:pointer}
+ button:hover:not(:disabled){filter:brightness(1.12)} button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+ button.danger{background:#991b1b} button.ghost{background:#232f57} button:disabled{opacity:.4;cursor:not-allowed}
+ .attacks button{margin:0 6px 8px 0}
+ .muted{color:var(--muted);font-size:14px}
+ .status{border-radius:10px;padding:14px 16px;font-size:17px;font-weight:650;background:#0d1430;border:1px solid var(--line);min-height:56px}
+ .status.ok{border-color:#14532d;color:#bbf7d0} .status.bad{border-color:#7f1d1d;color:#fecaca} .status.wait{border-color:#713f12;color:#fde68a}
+ .status .small{display:block;font-size:14px;font-weight:400;color:var(--muted);margin-top:3px}
+ dl{display:grid;grid-template-columns:130px 1fr;gap:6px 14px;margin:10px 0;font-size:15px}
+ dt{color:var(--muted)} dd{margin:0;word-break:break-word} code{font-size:13px}
+ .big{font-size:32px;font-weight:800;letter-spacing:-.02em}
+ .frozen{border-color:var(--amber)!important;box-shadow:0 0 0 1px var(--amber)}
+ pre{background:#0a0f1e;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;font-size:12px;max-height:260px;white-space:pre-wrap;word-break:break-all}
+ details summary{cursor:pointer;color:var(--muted);font-size:14px;margin-top:8px}
+ ul.audit{list-style:none;margin:0;padding:0} ul.audit li{padding:7px 0;border-top:1px solid var(--line);font-size:14.5px}
+ ul.audit li:first-child{border-top:0} .seq{color:var(--muted);font-variant-numeric:tabular-nums}
+ .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+</style></head><body>
+<div class="banner" id="banner">DEVNET DEMO — NO REAL FUNDS · simulated settlement · demo burner wallet</div>
+<h1>Agents can spend. They can't approve themselves.</h1>
+<div class="sub">Mandate threshold: <b id="threshold">…</b>. In-cap purchases flow unaided. Over-threshold purchases <b>freeze</b> until a human thaws that exact ticket — and the merchant releases only against a signed <b>Thaw Receipt</b>.</div>
+<ol class="steps" id="steps">
+ <li data-s="1"><b>1 · In-cap pay</b>Agent buys unaided</li>
+ <li data-s="2"><b>2 · Freeze</b>Over-threshold held</li>
+ <li data-s="3"><b>3 · Human thaw</b>Exact ticket signed</li>
+ <li data-s="4"><b>4 · Receipt + release</b>Merchant verifies</li>
+ <li data-s="5"><b>5 · Attacks fail</b>Swap · replay · self-thaw</li>
+</ol>
+<div class="grid">
+ <div class="card"><h2>Agent buys from merchant</h2><div id="catalog"></div>
+   <h2 style="margin-top:20px">Attack beats <span class="muted">(unlock as the arc progresses)</span></h2>
+   <div class="attacks">
+   <button class="danger" id="selfBtn" disabled>Agent tries to thaw its own ticket</button>
+   <button class="danger" id="swapBtn" disabled>Swap receipt to pricier item</button>
+   <button class="danger" id="replayBtn" disabled>Replay receipt twice</button>
+   </div>
+   <div class="row" style="margin-top:10px"><button class="ghost" id="resetBtn">Reset demo</button>
+   <span class="muted">For clean video retakes.</span></div>
+ </div>
+ <div class="card" id="ticketCard"><h2>Frozen ticket / human thaw</h2>
+   <div id="ticket" class="muted">No frozen ticket yet. Step 1: buy the data ping. Step 2: buy the deep dataset.</div>
+   <div id="thawBtns" class="row" style="display:none;margin-top:12px">
+     <button id="thawBtn">Thaw exact ticket (human)</button>
+     <button class="danger" id="denyBtn">Deny</button>
+   </div>
+   <h2 style="margin-top:20px">Result</h2>
+   <div id="result" class="status" aria-live="polite">Waiting for the agent's first purchase.</div>
+ </div>
+</div>
+<div class="grid" style="margin-top:16px">
+ <div class="card"><h2>Thaw Receipt</h2><div id="receiptSummary" class="muted">None yet — issued when a human thaws.</div>
+   <details id="receiptDetails" style="display:none"><summary>Full signed receipt JSON</summary><pre id="receipt"></pre></details></div>
+ <div class="card"><h2>Audit log</h2><ul class="audit" id="audit"></ul></div>
+</div>
+<script>
+let challenge=null, receipt=null, lastItem=null, expiryTimer=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined});return{status:r.status,body:await r.json()};}
+function step(n){document.querySelectorAll('#steps li').forEach(li=>{const s=+li.dataset.s;li.className=s<n?'done':s===n?'on':'';});}
+const AUDIT_LABEL={AUTO_APPROVED_IN_CAP:'In-cap payment auto-approved',FROZEN_OVER_THRESHOLD:'Payment frozen — over threshold',THAWED_RECEIPT_ISSUED:'Human thawed — receipt issued',RELEASED_WITH_RECEIPT:'Merchant verified receipt and released',RECEIPT_REJECTED:'Receipt rejected',SELF_APPROVAL_BLOCKED:'Self-approval blocked',DENIED:'Human denied the ticket'};
+function auditDetail(a){const d=a.detail||{};
+ if(a.event==='AUTO_APPROVED_IN_CAP')return `${d.amount} USDC · ${d.itemId}`;
+ if(a.event==='FROZEN_OVER_THRESHOLD')return `${d.amount} USDC over ${d.threshold} USDC threshold`;
+ if(a.event==='RECEIPT_REJECTED')return esc(d.reason||'');
+ return esc(d.receiptId||d.ticketId||'');}
+async function refreshAudit(){const{body}=await api('/api/audit');
+ $('audit').innerHTML=body.audit.length?body.audit.map(a=>`<li><span class="seq">#${a.seq}</span> <b>${AUDIT_LABEL[a.event]||a.event}</b> <span class="muted">${auditDetail(a)}</span></li>`).join(''):'<li class="muted">No events yet.</li>';}
+function show(cls,html){const r=$('result');r.className='status '+cls;r.innerHTML=html;}
+async function buy(itemId,withReceipt=false){
+  lastItem=itemId;
+  const{status,body}=await api('/api/purchase',{itemId,receipt:withReceipt?receipt:null});
+  if(status===200&&body.autoApproved){step(2);show('ok',`RELEASED — in-cap, no human needed<span class="small">${esc(body.data)}${body.explorer?` · <a href="${esc(body.explorer)}" target="_blank" rel="noopener">agent_pay tx ↗</a>`:''}</span>`);}
+  else if(status===200){step(5);show('ok',`RELEASED — merchant verified the Thaw Receipt<span class="small">${esc(body.data)}${body.explorer?` · <a href="${esc(body.explorer)}" target="_blank" rel="noopener">execution tx ↗</a>`:''}</span>`);}
+  else if(status===402){challenge=body.challenge;step(3);
+    $('ticketCard').classList.add('frozen');
+    const exp=challenge.expiresAt?new Date(challenge.expiresAt):null;
+    $('ticket').innerHTML=`<div class="big">${esc(challenge.action.amount)} USDC</div>
+      <dl><dt>Purpose</dt><dd>${esc(challenge.action.purpose)}</dd>
+      <dt>Recipient</dt><dd>${esc(challenge.action.recipient)}</dd>
+      <dt>Why frozen</dt><dd>${esc(challenge.reason)}</dd>
+      <dt>Action hash</dt><dd><code>${esc(challenge.actionHash.slice(0,32))}…</code></dd>
+      <dt>Ticket</dt><dd><code>${esc(challenge.ticketId)}</code>${challenge.explorer?` · <a href="${esc(challenge.explorer)}" target="_blank" rel="noopener">freeze tx ↗</a>`:''}</dd>
+      <dt>Expires</dt><dd id="expiry">${exp?exp.toLocaleTimeString():'—'}</dd></dl>
+      <div class="muted">Approval binds to this exact amount, recipient and hash — nothing else.</div>`;
+    $('thawBtns').style.display='flex';$('selfBtn').disabled=false;
+    show('wait',`402 approval_required — frozen<span class="small">Merchant released nothing. A human must thaw this exact ticket.</span>`);
+    clearInterval(expiryTimer);
+    if(exp)expiryTimer=setInterval(()=>{const el=$('expiry');if(!el)return clearInterval(expiryTimer);
+      const s=Math.max(0,Math.round((exp-Date.now())/1000));el.textContent=`in ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;},500);
+  } else {if(withReceipt)step(5);show('bad',`REJECTED (${status})<span class="small">${esc(body.error)}</span>`);}
+  refreshAudit();
+}
+async function thaw(decision='approve',approverId){
+  const{status,body}=await api('/api/thaw',{ticketId:challenge.ticketId,decision,approverId});
+  if(status!==200){show('bad',`THAW REJECTED (${status})<span class="small">${esc(body.error)}</span>`);refreshAudit();return;}
+  if(decision==='deny'){show('bad','DENIED<span class="small">No receipt issued; merchant releases nothing.</span>');
+    $('thawBtns').style.display='none';$('ticketCard').classList.remove('frozen');refreshAudit();return;}
+  receipt=body.receipt;const p=receipt.payload;step(4);
+  $('receiptSummary').innerHTML=`<dl>
+    <dt>Approved</dt><dd><b>${esc(p.action.amount)} ${esc(p.action.currency)}</b> — ${esc(p.action.purpose)}</dd>
+    <dt>Approver</dt><dd>${esc(p.approvals.map(a=>a.approverId).join(', '))} (quorum ${p.quorum.required}-of-${p.quorum.of})</dd>
+    <dt>Agent</dt><dd>${esc(p.agent.id)} · mandate ${esc(p.mandate.id)}</dd>
+    <dt>Policy</dt><dd>v${esc(p.policy.version)} · rule ${esc(p.policy.triggeredRule)} · threshold ${esc(p.policy.threshold)} ${esc(p.policy.currency)}</dd>
+    <dt>Action hash</dt><dd><code>${esc(p.actionHash.slice(0,32))}…</code> (${esc(p.actionHashAlg||'legacy')})</dd>
+    ${p.executionTx?`<dt>Execution tx</dt><dd><a href="https://explorer.solana.com/tx/${esc(p.executionTx)}?cluster=devnet" target="_blank" rel="noopener"><code>${esc(p.executionTx.slice(0,24))}…</code> ↗ devnet explorer</a></dd>`:''}
+    <dt>Expires</dt><dd>${new Date(p.expiresAt).toLocaleTimeString()}</dd></dl>`;
+  $('receipt').textContent=JSON.stringify(receipt,null,2);
+  $('receiptDetails').style.display='block';
+  $('thawBtns').style.display='none';$('ticketCard').classList.remove('frozen');
+  $('swapBtn').disabled=false;$('replayBtn').disabled=false;
+  show('ok','THAWED — signed receipt issued<span class="small">Agent retries with the receipt…</span>');
+  await buy(lastItem,true);
+}
+async function reset(){await api('/api/reset',{});challenge=receipt=lastItem=null;clearInterval(expiryTimer);step(1);
+ $('ticket').innerHTML='No frozen ticket yet. Step 1: buy the data ping. Step 2: buy the deep dataset.';
+ $('ticketCard').classList.remove('frozen');$('thawBtns').style.display='none';
+ $('receiptSummary').textContent='None yet — issued when a human thaws.';$('receiptDetails').style.display='none';
+ ['swapBtn','replayBtn','selfBtn'].forEach(id=>$(id).disabled=true);
+ show('',"Waiting for the agent's first purchase.");refreshAudit();}
+(async()=>{const{body}=await api('/api/catalog');step(1);
+  if(body.mode==='devnet'){$('banner').innerHTML=`DEVNET LIVE — NO REAL FUNDS · settling on thaw-vault <a href="${esc(body.vaultExplorer)}" target="_blank" rel="noopener" style="color:#fff">vault ↗</a> · demo-USD · demo burner keys`;}
+  $('threshold').textContent=body.threshold+' '+body.currency;
+  $('catalog').innerHTML=body.catalog.map(i=>{const inCap=Number(i.price)<=Number(body.threshold);return `<div class="item">
+    <div><div class="price">${esc(i.price)}</div></div>
+    <div class="name">${esc(i.name)}<br><span class="pill ${inCap?'auto':'freeze'}">${inCap?'in-cap → auto':'over threshold → freeze'}</span></div>
+    <button onclick="buy('${i.id}')">Agent buys ${esc(i.name.split('(')[0].trim().toLowerCase())}</button></div>`;}).join('');
+  refreshAudit();})();
+$('thawBtn').onclick=()=>thaw('approve');
+$('denyBtn').onclick=()=>thaw('deny');
+$('selfBtn').onclick=()=>thaw('approve','agent-1');
+$('swapBtn').onclick=()=>buy('compute-1h',true);
+$('replayBtn').onclick=()=>buy(lastItem,true);
+$('resetBtn').onclick=reset;
+</script></body></html>

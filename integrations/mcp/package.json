@@ -1,0 +1,13 @@
+{
+  "name": "thaw-ticket-mcp",
+  "version": "0.1.0",
+  "description": "MCP server: agents spend in-cap on Solana devnet; over-cap payments freeze for human thaw. No approve tool by design.",
+  "type": "module",
+  "mcpName": "io.github.OlsOls4/thaw-ticket-mcp",
+  "bin": { "thaw-ticket-mcp": "src/server.mjs" },
+  "files": ["src", "README.md", "server.json"],
+  "scripts": { "start": "node src/server.mjs", "test": "node --test tests/*.test.mjs" },
+  "engines": { "node": ">=18" },
+  "keywords": ["mcp", "solana", "agent-payments", "human-approval", "devnet"],
+  "license": "MIT"
+}

@@ -1,0 +1,16 @@
+{
+ "mode": "devnet",
+ "rpcUrl": "https://api.devnet.solana.com",
+ "programId": "BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g",
+ "vault": "BpZKXqLhmbVdtWBDEERnq3Z11FgzhALoFR4mgB1W6D3F",
+ "mint": "EEYekcRqwg2pNWDcZrDnrQNGBvCv5fv9kRKd73Sw2ZnY",
+ "threshold": "5.00",
+ "perTxCapBaseUnits": "5000000",
+ "dailyCapBaseUnits": "12000000",
+ "owner": "BSZtvqwX1umnxtP28jaFz33tD7RwnbitcGVK8RpAwPeq",
+ "agent": "BLUTWf3ywiAMpWDRRSq2fkiGLstVgLP5MkLAu2SYaUuT",
+ "merchant": "59ePrsDHoQfpn8QNRaNG1Rw8eXqBq1Dx2PeNrjfQoT8T",
+ "initTx": "2kTZtk9wGq5k7jyLCwwdasuaJNaHGCMFwArHhJW8mDWeYuaeHU5WByiryJx6gt22cduAvocsFhbh4AS8G3pvcqYV",
+ "createdAt": "2026-12-21T09:22:51.144Z",
+ "note": "Devnet demo: self-minted demo-USD, demo burner keys, no real funds."
+}

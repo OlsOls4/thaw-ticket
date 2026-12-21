@@ -1,0 +1,157 @@
+// Thaw client — agent-side interface to the thaw-vault devnet program.
+// The agent key can pay in-cap and propose (freeze) over-cap payments.
+// It can NEVER thaw: approval is owner-only, outside the agent session.
+// DEVNET ONLY by default; no mainnet defaults anywhere in this file.
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from '@solana/web3.js';
+import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from '@solana/spl-token';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { issueReceipt, verifyReceipt, purposeHash } from '../receipt/receipt.mjs';
+
+export const PROGRAM_ID = 'BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g';
+export const DEVNET_RPC = 'https://api.devnet.solana.com';
+const disc = (n) => createHash('sha256').update(`global:${n}`).digest().subarray(0, 8);
+const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+const i64 = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
+const k = (pubkey, isSigner, isWritable) => ({ pubkey, isSigner, isWritable });
+export const toBaseUnits = (amount, decimals = 6) => {
+  const [w, f = ''] = String(amount).split('.');
+  return BigInt(w) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals) || '0');
+};
+export const STATUS = ['frozen', 'thawed', 'executed', 'denied', 'expired'];
+
+export const VAULT_SPACE = 411, TICKET_SPACE = 227, MAX_ALLOWLIST = 8;
+export function decodeVault(d) {
+  // Fail closed on truncated/corrupt account data (fuzz finding, wave 3):
+  // never return garbage fields from a short buffer.
+  if (!d || d.length < VAULT_SPACE) throw new Error(`vault account data too short: ${d?.length ?? 0} < ${VAULT_SPACE} bytes`);
+  const pk = (o) => new PublicKey(d.subarray(o, o + 32)).toBase58();
+  const allowlistLen = d[409]; // 8 disc +96 pubkeys +16 caps +8 window +8 spent +1 paused +8 policyVer +8 nonce +256 allowlist
+  if (allowlistLen > MAX_ALLOWLIST) throw new Error(`vault account allowlist_len ${allowlistLen} > MAX_ALLOWLIST ${MAX_ALLOWLIST} (corrupt account data)`);
+  const allowlist = [];
+  for (let i = 0; i < allowlistLen; i++) allowlist.push(pk(153 + i * 32));
+  return {
+    owner: pk(8), agent: pk(40), mint: pk(72),
+    perTxCap: d.readBigUInt64LE(104).toString(), dailyCap: d.readBigUInt64LE(112).toString(),
+    windowStart: Number(d.readBigInt64LE(120)), spentInWindow: d.readBigUInt64LE(128).toString(),
+    paused: d[136] === 1, policyVersion: d.readBigUInt64LE(137).toString(),
+    ticketNonce: d.readBigUInt64LE(145).toString(), allowlist,
+  };
+}
+export function decodeTicket(d) {
+  if (!d || d.length < TICKET_SPACE) throw new Error(`ticket account data too short: ${d?.length ?? 0} < ${TICKET_SPACE} bytes`);
+  return {
+    vault: new PublicKey(d.subarray(8, 40)).toBase58(),
+    nonce: d.readBigUInt64LE(40).toString(), kind: d[48] === 0 ? 'payment' : 'policy_change',
+    status: STATUS[d[49]] ?? `unknown(${d[49]})`, amount: d.readBigUInt64LE(50).toString(),
+    recipient: new PublicKey(d.subarray(58, 90)).toBase58(),
+    mint: new PublicKey(d.subarray(90, 122)).toBase58(),
+    purposeHash: Buffer.from(d.subarray(122, 154)).toString('hex'),
+    actionHash: Buffer.from(d.subarray(154, 186)).toString('hex'),
+    expiry: Number(d.readBigInt64LE(186)), policyVersion: d.readBigUInt64LE(194).toString(),
+  };
+}
+
+export class ThawClient {
+  constructor({ rpcUrl = DEVNET_RPC, programId = PROGRAM_ID, vault, mint, agentKeypair, connection = null,
+                issuer = null, ownerId = 'owner', agentId = 'agent', mandate = null } = {}) {
+    if (!vault || !mint) throw new Error('vault and mint are required');
+    this.conn = connection ?? new Connection(rpcUrl, 'confirmed');
+    this.programId = new PublicKey(programId);
+    this.vault = new PublicKey(vault); this.mint = new PublicKey(mint);
+    this.agent = agentKeypair; // Keypair or null for read-only
+    this.issuer = issuer; this.ownerId = ownerId; this.agentId = agentId;
+    this.mandate = mandate ?? { id: 'mandate-1', owner: ownerId, description: 'Agent spend mandate enforced by thaw-vault (devnet)' };
+  }
+  static fromEnv(env = process.env) {
+    const agentKeypair = env.THAW_AGENT_KEYPAIR
+      ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(env.THAW_AGENT_KEYPAIR, 'utf8')))) : null;
+    const issuer = env.THAW_ISSUER_PRIVATE_KEY_PEM
+      ? { privateKeyPem: readFileSync(env.THAW_ISSUER_PRIVATE_KEY_PEM, 'utf8'), id: env.THAW_ISSUER_ID ?? 'thaw-demo-issuer' } : null;
+    return new ThawClient({
+      rpcUrl: env.THAW_RPC_URL ?? DEVNET_RPC, programId: env.THAW_PROGRAM_ID ?? PROGRAM_ID,
+      vault: env.THAW_VAULT, mint: env.THAW_MINT, agentKeypair, issuer,
+      ownerId: env.THAW_OWNER_ID ?? 'owner', agentId: env.THAW_AGENT_ID ?? 'agent',
+    });
+  }
+  ix(name, keys, data) { return new TransactionInstruction({ programId: this.programId, keys, data: Buffer.concat([disc(name), data]) }); }
+  vaultToken() { return getAssociatedTokenAddressSync(this.mint, this.vault, true); }
+  ticketPda(nonce) { return PublicKey.findProgramAddressSync([Buffer.from('ticket'), this.vault.toBuffer(), u64(nonce)], this.programId)[0]; }
+  requireAgent() { if (!this.agent) throw new Error('read-only client: THAW_AGENT_KEYPAIR not configured'); }
+
+  async getPolicy() {
+    const info = await this.conn.getAccountInfo(this.vault);
+    if (!info) throw new Error(`vault ${this.vault} not found on this cluster`);
+    return { vault: this.vault.toBase58(), programId: this.programId.toBase58(), cluster: 'devnet', ...decodeVault(info.data) };
+  }
+  async ticketStatus(nonce) {
+    const pda = this.ticketPda(nonce);
+    const info = await this.conn.getAccountInfo(pda);
+    if (!info) return { nonce: String(nonce), status: 'not_found', ticket: pda.toBase58() };
+    return { ticket: pda.toBase58(), ...decodeTicket(info.data) };
+  }
+  /** In-cap payment. Throws (program rejects) if over cap / not allowlisted / paused — then use proposePayment. */
+  async pay({ amount, recipient }) {
+    this.requireAgent();
+    const recip = new PublicKey(recipient);
+    const recipToken = getAssociatedTokenAddressSync(this.mint, recip, true);
+    const tx = new Transaction().add(this.ix('agent_pay',
+      [k(this.agent.publicKey, true, false), k(this.vault, false, true), k(this.vaultToken(), false, true), k(recipToken, false, true), k(TOKEN_PROGRAM_ID, false, false)],
+      u64(amount)));
+    const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
+    return { status: 'executed', signature, amount: String(amount), recipient, cluster: 'devnet' };
+  }
+  /** Freeze an over-cap payment as a hash-bound ticket for human thaw. Returns ticket + action hash. */
+  async proposePayment({ amount, recipient, purpose = '', expirySeconds = 3600 }) {
+    this.requireAgent();
+    const policy = await this.getPolicy();
+    const nonce = policy.ticketNonce;
+    const expiry = Math.floor(Date.now() / 1000) + expirySeconds;
+    const purposeHash = createHash('sha256').update(purpose).digest();
+    const tx = new Transaction().add(this.ix('propose_payment',
+      [k(this.agent.publicKey, true, true), k(this.vault, false, true), k(this.ticketPda(nonce), false, true), k(SystemProgram.programId, false, false)],
+      Buffer.concat([u64(amount), new PublicKey(recipient).toBuffer(), purposeHash, i64(expiry)])));
+    const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
+    const ticket = await this.ticketStatus(nonce);
+    return { status: 'frozen', signature, purpose, expiry, ...ticket,
+             approval: 'A human owner must thaw this exact ticket (action hash above) outside the agent session. The agent cannot approve itself.' };
+  }
+  /** Execute a thawed ticket; issues a Thaw Receipt carrying the real devnet execution tx. */
+  async execute({ nonce, recipient, purpose = '', amountDisplay = null }) {
+    this.requireAgent();
+    const before = await this.ticketStatus(nonce);
+    if (before.status !== 'thawed') throw new Error(`ticket ${nonce} is ${before.status}, not thawed — human approval required first`);
+    const recipToken = getAssociatedTokenAddressSync(this.mint, new PublicKey(recipient), true);
+    const tx = new Transaction().add(this.ix('execute_thawed',
+      [k(this.agent.publicKey, true, false), k(this.vault, false, false), k(this.ticketPda(nonce), false, true),
+       k(this.vaultToken(), false, true), k(recipToken, false, true), k(TOKEN_PROGRAM_ID, false, false)], Buffer.alloc(0)));
+    const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
+    let receipt = null;
+    if (this.issuer) {
+      const policy = await this.getPolicy();
+      receipt = issueReceipt({
+        // purpose text only if it hashes to the onchain purposeHash; else
+        // null (hash binds, text unrecoverable) — never fabricate it.
+        action: { type: 'payment', amount: amountDisplay ?? before.amount, currency: 'demo-USD (devnet)', recipient,
+                  purpose: purposeHash(purpose) === before.purposeHash ? purpose : null,
+                  merchant: recipient, resource: `ticket:${nonce}` },
+        onchain: { vault: this.vault.toBase58(), nonce: before.nonce, mint: this.mint.toBase58(),
+                   amountBaseUnits: before.amount, purposeHash: before.purposeHash,
+                   expiry: before.expiry, policyVersion: before.policyVersion,
+                   ticket: before.ticket, cluster: 'devnet' },
+        agent: { id: this.agentId, wallet: this.agent.publicKey.toBase58() },
+        mandate: this.mandate,
+        policy: { version: before.policyVersion, threshold: policy.perTxCap, currency: 'base-units', triggeredRule: 'over_per_tx_cap' },
+        approvals: [{ approverId: this.ownerId, approvedAt: new Date().toISOString(), onchainTicket: before.ticket }],
+        quorum: { required: 1, of: 1 },
+        executionTx: signature, // <-- real devnet tx, wired
+        issuerPrivateKeyPem: this.issuer.privateKeyPem, issuerId: this.issuer.id,
+      });
+    }
+    return { status: 'executed', signature, nonce: String(nonce), cluster: 'devnet',
+             explorer: `https://explorer.solana.com/tx/${signature}?cluster=devnet`, receipt };
+  }
+  verifyReceipt(receipt, issuerPublicKeyPem, expectedAction = null) {
+    return verifyReceipt(receipt, { issuerPublicKeyPem, expectedAction });
+  }
+}

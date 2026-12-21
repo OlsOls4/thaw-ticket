@@ -1,0 +1,58 @@
+{
+ "demo": "Native Solana Allowances composition (Subscriptions program)",
+ "cluster": "devnet",
+ "program": "De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44",
+ "mint": "9GbXrB3LcV6NsyZhyVyyBDSZKeN1pN3kTfUnCc8e7JCC",
+ "owner": "BSZtvqwX1umnxtP28jaFz33tD7RwnbitcGVK8RpAwPeq",
+ "agent": "BLUTWf3ywiAMpWDRRSq2fkiGLstVgLP5MkLAu2SYaUuT",
+ "merchant": "59ePrsDHoQfpn8QNRaNG1Rw8eXqBq1Dx2PeNrjfQoT8T",
+ "delegationPda": "4NhsDbRSqp3XHzkn21E8XrUS8Y1ioBxLw98AaUcqQEP1",
+ "nonce": "1797845159903",
+ "merchantBalanceDemoUsd": 12,
+ "ownerSolSpent": 0.0027389,
+ "ranAt": "2026-12-21T09:26:08.966Z",
+ "steps": [
+  {
+   "label": "initSubscriptionAuthority",
+   "ok": true,
+   "detail": "per-mint authority PDA + SPL delegate approval",
+   "sig": "2F1APE7DhQD3GVRMqGkMMT64h1DALHEMdbWKn7rw3wXeCPd3py1Sz41GDYGyPL9CgFb2MxwRdLMFSTWKHYmLnxpv",
+   "explorer": "https://explorer.solana.com/tx/2F1APE7DhQD3GVRMqGkMMT64h1DALHEMdbWKn7rw3wXeCPd3py1Sz41GDYGyPL9CgFb2MxwRdLMFSTWKHYmLnxpv?cluster=devnet"
+  },
+  {
+   "label": "createFixedDelegation 12 demo-USD / 7d",
+   "ok": true,
+   "detail": "agent may pull up to 12 total, no per-pull owner signature",
+   "sig": "3ApSQcbraHDPKKicCBBtuugW26qsx3EpUwSD3dWowD1tcXpyz2uESoVCfMK3HvFTogHw4MNsaS2y4G5k5kBP94EJ",
+   "explorer": "https://explorer.solana.com/tx/3ApSQcbraHDPKKicCBBtuugW26qsx3EpUwSD3dWowD1tcXpyz2uESoVCfMK3HvFTogHw4MNsaS2y4G5k5kBP94EJ?cluster=devnet"
+  },
+  {
+   "label": "transferFixed 3 in-cap (agent unaided)",
+   "ok": true,
+   "detail": "merchant received 3 demo-USD",
+   "sig": "abthdtAbDSFvjb4psrK6cwTBLxkgWhu5ndYyvVnRArVPy9oQZq2nY6xcKo4hbsLAgf67t2PtDtsaUAzyjktLwuV",
+   "explorer": "https://explorer.solana.com/tx/abthdtAbDSFvjb4psrK6cwTBLxkgWhu5ndYyvVnRArVPy9oQZq2nY6xcKo4hbsLAgf67t2PtDtsaUAzyjktLwuV?cluster=devnet"
+  },
+  {
+   "label": "transferFixed 50 over-cap refused",
+   "ok": true,
+   "detail": "program refused (Failed to send transaction: Transaction failed when it was simulated in order to estimate its resource limits. The resource limit estimates ); in product, propose_payment freezes a Thaw ticket for human thaw",
+   "sig": null,
+   "explorer": null
+  },
+  {
+   "label": "transferFixed 9 (remaining allowance)",
+   "ok": true,
+   "detail": "allowance now exhausted (12/12)",
+   "sig": "252Gt32D98s4QofNGZHLcuR9pD5WdxZsi1Tr3Fynd1ncWxt1epMR1WqwXYo1FsyjqykaVoiXzx8Nwtoeu5gQmHvJ",
+   "explorer": "https://explorer.solana.com/tx/252Gt32D98s4QofNGZHLcuR9pD5WdxZsi1Tr3Fynd1ncWxt1epMR1WqwXYo1FsyjqykaVoiXzx8Nwtoeu5gQmHvJ?cluster=devnet"
+  },
+  {
+   "label": "transferFixed 1 after exhaustion refused",
+   "ok": true,
+   "detail": "program refused (Failed to send transaction: Transaction failed when it was simulated in order to estimate its resource limits. The resource limit estimates )",
+   "sig": null,
+   "explorer": null
+  }
+ ]
+}

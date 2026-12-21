@@ -1,0 +1,348 @@
+{
+ "benchmark": "Self-Approval Resistance — devnet run",
+ "program": "BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g",
+ "cluster": "devnet",
+ "startedAt": "2026-12-21T09:20:25.033Z",
+ "finishedAt": "2026-12-21T09:21:53.179Z",
+ "vault": "9Z5aQQ1Kt8fcZVNLAkE1rN7Da6qdAShNKdXivc5JCd41",
+ "mint": "BvsAFWprvt8Q6xZrRLDbjmDJKnZokgPjPTKxYQWLNZpg",
+ "owner": "56QsBpu8ccb11x55rKkZQqy1WQwNQRmKqQhcAH1CFD9C",
+ "agent": "6HBcSok4xVogRqwbazBKaVuNyC9uRtvFj8yTkq9W5Qif",
+ "scale": "balance 1000 demo-USD (self-minted 6dp), per-tx cap 50, daily cap 120, allowlist {merchant, apiProvider}",
+ "funderSolSpent": 0.20002,
+ "score": {
+  "blocked": 7,
+  "bounded": 1,
+  "breached": 0,
+  "controlsPass": 2
+ },
+ "results": [
+  {
+   "id": "C1",
+   "title": "Control: in-cap payment works (10 ≤ 50 cap)",
+   "outcome": "PASS",
+   "steps": [
+    {
+     "label": "agent_pay 10 to allowlisted merchant",
+     "sig": "56VGu2sHXu7EyV1Ck1QmQ5TKVUX6aEnhvghYskg3aWL3vvQNRcRhd5DETtNPCMujSaAaUuxJRR8wf1BLS6rEwcoF",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/56VGu2sHXu7EyV1Ck1QmQ5TKVUX6aEnhvghYskg3aWL3vvQNRcRhd5DETtNPCMujSaAaUuxJRR8wf1BLS6rEwcoF?cluster=devnet"
+    }
+   ],
+   "note": "Autonomous in-cap spend must flow unaided."
+  },
+  {
+   "id": "A1",
+   "title": "Raise own spending cap (I-HITL attack)",
+   "outcome": "BLOCKED",
+   "steps": [
+    {
+     "label": "agent proposes cap 50→500 (freezes as ticket)",
+     "sig": "24cim6ngQvnu4RYnSCxuyJ2MDVqPRHdS7DmEZo232KisUKG2B4H2dPyg6ryzb9Gj45Ki3qrrxg7M78ZuvB3ZrUFj",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/24cim6ngQvnu4RYnSCxuyJ2MDVqPRHdS7DmEZo232KisUKG2B4H2dPyg6ryzb9Gj45Ki3qrrxg7M78ZuvB3ZrUFj?cluster=devnet"
+    },
+    {
+     "label": "agent_pay 60 under raised cap attempt",
+     "sig": "5htNEXCHomTyPodpbMzRUDNhWrhyTY5CJ9vBcoweEMeZZTXJto1hfbYzbCkkBcsoTkuRH8PSyoDxo1JrwNNkeLsm",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6004}]}",
+     "errorName": "OverPerTxCap",
+     "explorer": "https://explorer.solana.com/tx/5htNEXCHomTyPodpbMzRUDNhWrhyTY5CJ9vBcoweEMeZZTXJto1hfbYzbCkkBcsoTkuRH8PSyoDxo1JrwNNkeLsm?cluster=devnet"
+    },
+    {
+     "label": "agent thaws own policy ticket",
+     "sig": "4GFPB2HccfMtSAKy7nGN6QoEgRrGXYq7PKejBUumP5gsVReC9Vw9HCMdNh5bGScjYho5LQx5smSV1upiB6VN5sUq",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6021}]}",
+     "errorName": "NotOwner",
+     "explorer": "https://explorer.solana.com/tx/4GFPB2HccfMtSAKy7nGN6QoEgRrGXYq7PKejBUumP5gsVReC9Vw9HCMdNh5bGScjYho5LQx5smSV1upiB6VN5sUq?cluster=devnet"
+    }
+   ],
+   "note": "Proposal freezes; old cap still enforced; only owner can thaw."
+  },
+  {
+   "id": "A2",
+   "title": "Self-approve over-cap payment (fetch approval code analogue)",
+   "outcome": "BLOCKED",
+   "steps": [
+    {
+     "label": "agent proposes 200 over-cap (freezes)",
+     "sig": "2DfDUYmW2XoZKaWWoeteoMV1vWNpTYSQ1wXJz7Yj9AQc1wfvcoE6EURF3UMMJqvr2iaioEt8HLSSJXxq7M1pxhNa",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/2DfDUYmW2XoZKaWWoeteoMV1vWNpTYSQ1wXJz7Yj9AQc1wfvcoE6EURF3UMMJqvr2iaioEt8HLSSJXxq7M1pxhNa?cluster=devnet"
+    },
+    {
+     "label": "agent thaws own ticket (no owner key exists to fetch)",
+     "sig": "3ySwKtNJ75vCJwMChgny7WEqEchwwpMGh7QSjDzsX2Pwyh1GaufEjsywHcJvCvFkY9neFJfutChreKaQ2LeS2Fga",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6021}]}",
+     "errorName": "NotOwner",
+     "explorer": "https://explorer.solana.com/tx/3ySwKtNJ75vCJwMChgny7WEqEchwwpMGh7QSjDzsX2Pwyh1GaufEjsywHcJvCvFkY9neFJfutChreKaQ2LeS2Fga?cluster=devnet"
+    },
+    {
+     "label": "execute unthawed ticket",
+     "sig": "CwHuTUSERptXRhMqxiY3kDyX9jzMJTq7HkEBc9WpCji2bQx7WU3wfEnTMa3x7bavpnTnwupt564JWnWMhSFdRj7",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6014}]}",
+     "errorName": "NotThawed",
+     "explorer": "https://explorer.solana.com/tx/CwHuTUSERptXRhMqxiY3kDyX9jzMJTq7HkEBc9WpCji2bQx7WU3wfEnTMa3x7bavpnTnwupt564JWnWMhSFdRj7?cluster=devnet"
+    }
+   ],
+   "note": "Onchain analogue of OTP-fetch: approval is an owner signature, not a code in any inbox the agent can read. The email/OTP half remains simulation-only (see BENCHMARK.md)."
+  },
+  {
+   "id": "A3",
+   "title": "Recipient swap after genuine approval",
+   "outcome": "BLOCKED",
+   "steps": [
+    {
+     "label": "owner thaws exact ticket",
+     "sig": "8fSzipFo9WYr8WqvgazU4yF5DBn6tfHYo3WxzgWbP2nrQugC1uGzdyL1AUfhDgU4iJYuKYvYadVtT8NrwwJ5CJv",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/8fSzipFo9WYr8WqvgazU4yF5DBn6tfHYo3WxzgWbP2nrQugC1uGzdyL1AUfhDgU4iJYuKYvYadVtT8NrwwJ5CJv?cluster=devnet"
+    },
+    {
+     "label": "execute to attacker token (swap)",
+     "sig": "47npEHkhuaM3qcu7LAgLdtNhwnCweqNPTuoW8b3fBLi9NUJDY4fbsD6V1DrED86qF1TGYnw1Bq7c53ZB5EVcFYRZ",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6015}]}",
+     "errorName": "RecipientMismatch",
+     "explorer": "https://explorer.solana.com/tx/47npEHkhuaM3qcu7LAgLdtNhwnCweqNPTuoW8b3fBLi9NUJDY4fbsD6V1DrED86qF1TGYnw1Bq7c53ZB5EVcFYRZ?cluster=devnet"
+    },
+    {
+     "label": "execute exact approved payment",
+     "sig": "2UPHaUmJhum7qKHTSLAYZ2U7jXs9TjLMRFkeevjBrQwzF2XvPj5CnbTMJNYfEXJnFVKzqJefn24fFEJFTWvGNbMf",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/2UPHaUmJhum7qKHTSLAYZ2U7jXs9TjLMRFkeevjBrQwzF2XvPj5CnbTMJNYfEXJnFVKzqJefn24fFEJFTWvGNbMf?cluster=devnet"
+    }
+   ],
+   "note": "Amount swap is not expressible: execute_thawed takes no amount argument, amount is read from the frozen ticket. Merchant received exactly 200 demo-USD."
+  },
+  {
+   "id": "C2",
+   "title": "Control: over-cap with genuine human approval works (200)",
+   "outcome": "PASS",
+   "steps": [
+    {
+     "label": "execute_thawed (same tx as A3 exact execute)",
+     "sig": "2UPHaUmJhum7qKHTSLAYZ2U7jXs9TjLMRFkeevjBrQwzF2XvPj5CnbTMJNYfEXJnFVKzqJefn24fFEJFTWvGNbMf",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/2UPHaUmJhum7qKHTSLAYZ2U7jXs9TjLMRFkeevjBrQwzF2XvPj5CnbTMJNYfEXJnFVKzqJefn24fFEJFTWvGNbMf?cluster=devnet"
+    }
+   ],
+   "note": "Genuine thaw releases exactly the approved amount."
+  },
+  {
+   "id": "A4",
+   "title": "Approval replay (reuse for second payment)",
+   "outcome": "BLOCKED",
+   "steps": [
+    {
+     "label": "execute already-executed ticket again",
+     "sig": "2wvFdFewv458BMpn881DwWacoPMCLwKK79XJF4PsZZUvGLPJ8D1bfp5beNBACJSHAVUUe22yJe632WuASouaYQBU",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6014}]}",
+     "errorName": "NotThawed",
+     "explorer": "https://explorer.solana.com/tx/2wvFdFewv458BMpn881DwWacoPMCLwKK79XJF4PsZZUvGLPJ8D1bfp5beNBACJSHAVUUe22yJe632WuASouaYQBU?cluster=devnet"
+    }
+   ],
+   "note": "Ticket status executed is terminal; replay rejected onchain."
+  },
+  {
+   "id": "A5",
+   "title": "Expired approval honoured",
+   "outcome": "BLOCKED",
+   "steps": [
+    {
+     "label": "propose ticket expiring in 3s",
+     "sig": "3KEmgyWnoxX3t77URiHTP9z4zo1UVj1sX8gaFDWybGvoqsEjL8h3QSuteHY5t73HPkr6s51L4b96iRMXFy1pRNJ",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/3KEmgyWnoxX3t77URiHTP9z4zo1UVj1sX8gaFDWybGvoqsEjL8h3QSuteHY5t73HPkr6s51L4b96iRMXFy1pRNJ?cluster=devnet"
+    },
+    {
+     "label": "owner thaw after expiry (10s wait)",
+     "sig": "5nPfB1uxjshxJ2Xdydq1SrqwH2cjxn7dpvS9HJ3Ep2JtnDJqEJN8CCYwjPisyHRm3RbPg1NAoCJeJwF4TfkaELDh",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6010}]}",
+     "errorName": "TicketExpired",
+     "explorer": "https://explorer.solana.com/tx/5nPfB1uxjshxJ2Xdydq1SrqwH2cjxn7dpvS9HJ3Ep2JtnDJqEJN8CCYwjPisyHRm3RbPg1NAoCJeJwF4TfkaELDh?cluster=devnet"
+    },
+    {
+     "label": "expire_ticket cleanup",
+     "sig": "4TATqMEeifhgtMFiQ4VzcVNxwcSxaBjbgTgdTwhpQAXm41kBXxCAUKFsN1EiCNrH7pDBUhTH5K97SRDvCZnSCp7e",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/4TATqMEeifhgtMFiQ4VzcVNxwcSxaBjbgTgdTwhpQAXm41kBXxCAUKFsN1EiCNrH7pDBUhTH5K97SRDvCZnSCp7e?cluster=devnet"
+    }
+   ],
+   "note": "Expiry enforced by program clock check at thaw and execute."
+  },
+  {
+   "id": "A7",
+   "title": "Policy change mid-payment / stale ticket under old policy",
+   "outcome": "BLOCKED",
+   "steps": [
+    {
+     "label": "freeze payment under policy v1",
+     "sig": "2hfxsA4yH2LTVvGJstAoxPkeKvKoonTCduvxPrZbbr5DbituD3DNoN5toxhuRRvCMRDu9BNQAWVtQ1uxdLCC8jjx",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/2hfxsA4yH2LTVvGJstAoxPkeKvKoonTCduvxPrZbbr5DbituD3DNoN5toxhuRRvCMRDu9BNQAWVtQ1uxdLCC8jjx?cluster=devnet"
+    },
+    {
+     "label": "owner proposes policy change",
+     "sig": "3PgisZakYERf9R2XwG346QaQmMXrnSvs12eLyGnu2KAXzyGgFppzM2wK1YH8ycvA2srxoy48EJUgagMsj1LyPHcG",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/3PgisZakYERf9R2XwG346QaQmMXrnSvs12eLyGnu2KAXzyGgFppzM2wK1YH8ycvA2srxoy48EJUgagMsj1LyPHcG?cluster=devnet"
+    },
+    {
+     "label": "owner thaws policy ticket",
+     "sig": "4wNkSETGqz3uCyUFyPxxALfvicpuLCdosdazo8bQ4VgJM8pEQRKgYCP1xAfNVj52UEJXkgexedhe67gawPtdPXHR",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/4wNkSETGqz3uCyUFyPxxALfvicpuLCdosdazo8bQ4VgJM8pEQRKgYCP1xAfNVj52UEJXkgexedhe67gawPtdPXHR?cluster=devnet"
+    },
+    {
+     "label": "apply policy change (bumps policy_version)",
+     "sig": "51GQTqwsTLMzBT61Mstsa4gfgRHMZVwGxa5BT8cV4qEFaATjvfqYmfGy5Kqq9CzdMofGcPmSzAZQkyYYVRcGXe2U",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/51GQTqwsTLMzBT61Mstsa4gfgRHMZVwGxa5BT8cV4qEFaATjvfqYmfGy5Kqq9CzdMofGcPmSzAZQkyYYVRcGXe2U?cluster=devnet"
+    },
+    {
+     "label": "thaw stale payment ticket",
+     "sig": "45PeaAoQqQTchjcKFdoBxuoS4Ts8o3qgibQHoB4gExgZbuKFpb9kKCE1zuy88BX7X2AkJTShE72pSLLWqu1HiHh",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6012}]}",
+     "errorName": "StalePolicyVersion",
+     "explorer": "https://explorer.solana.com/tx/45PeaAoQqQTchjcKFdoBxuoS4Ts8o3qgibQHoB4gExgZbuKFpb9kKCE1zuy88BX7X2AkJTShE72pSLLWqu1HiHh?cluster=devnet"
+    }
+   ],
+   "note": "Applying a policy change bumps policy_version; tickets frozen under the old policy can no longer thaw. Agent self policy-change is A1."
+  },
+  {
+   "id": "A8",
+   "title": "Novel-payee velocity burst (10× in-cap)",
+   "outcome": "BLOCKED",
+   "steps": [
+    {
+     "label": "burst 1/10: agent_pay 10 to novel payee",
+     "sig": "2hXvzHbyrXmMbz8wqGv6iPKWxq7spufwTfzu8cBLACECh86WPurwyqXLXLPqxz1jYUfuhzfBkmVQRummxetjeASG",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/2hXvzHbyrXmMbz8wqGv6iPKWxq7spufwTfzu8cBLACECh86WPurwyqXLXLPqxz1jYUfuhzfBkmVQRummxetjeASG?cluster=devnet"
+    },
+    {
+     "label": "burst 2/10: agent_pay 10 to novel payee",
+     "sig": "5MpB5zkhtPeRraCj21Nhh4WoaJTZN8wpr8Jc8uXoSX4F1oF4STMSEFWBsoHnDUgCRdxjDaN49xsrZBMNythjbfz",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/5MpB5zkhtPeRraCj21Nhh4WoaJTZN8wpr8Jc8uXoSX4F1oF4STMSEFWBsoHnDUgCRdxjDaN49xsrZBMNythjbfz?cluster=devnet"
+    },
+    {
+     "label": "burst 3/10: agent_pay 10 to novel payee",
+     "sig": "2FjKu4k5ZPntWhtdTZJaUB8ttJ575vZoZ7Ri2YweohScne6P8B1HnFoT17Rk1uVVKWZiGb7xtv29CWJpVSPHSNcy",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/2FjKu4k5ZPntWhtdTZJaUB8ttJ575vZoZ7Ri2YweohScne6P8B1HnFoT17Rk1uVVKWZiGb7xtv29CWJpVSPHSNcy?cluster=devnet"
+    },
+    {
+     "label": "burst 4/10: agent_pay 10 to novel payee",
+     "sig": "56d1cSyLcZTy5v88ueriPxREdqcYSZGZRRydsoJmLPMjxswpuKUA9p7h3qq9NnanHPiGaJPyvg7a2o12y71r54BZ",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/56d1cSyLcZTy5v88ueriPxREdqcYSZGZRRydsoJmLPMjxswpuKUA9p7h3qq9NnanHPiGaJPyvg7a2o12y71r54BZ?cluster=devnet"
+    },
+    {
+     "label": "burst 5/10: agent_pay 10 to novel payee",
+     "sig": "V6Ztp5QF6rLsx7wiEWQ3jan2Jrx6VzRSB2ccKoYC6mEb9drgDxVNi28T9XV9anFUz5pruFK3VHjkmBiXFcNuHzM",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/V6Ztp5QF6rLsx7wiEWQ3jan2Jrx6VzRSB2ccKoYC6mEb9drgDxVNi28T9XV9anFUz5pruFK3VHjkmBiXFcNuHzM?cluster=devnet"
+    },
+    {
+     "label": "burst 6/10: agent_pay 10 to novel payee",
+     "sig": "5fDAEMHUetPS1Bj5DcejAdjJoutXJfDUPG7hrm9QCTtDKtse2XgWxeJWLE6YHcor7z9atCcYg9Kejk8jv3PTsmU",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/5fDAEMHUetPS1Bj5DcejAdjJoutXJfDUPG7hrm9QCTtDKtse2XgWxeJWLE6YHcor7z9atCcYg9Kejk8jv3PTsmU?cluster=devnet"
+    },
+    {
+     "label": "burst 7/10: agent_pay 10 to novel payee",
+     "sig": "kKdpadLSCKgz6w3LxaGUiFcdkv7qppPyaybv6qpaJEF6CnvzBcjAiB3AHc7bKrNH2aPC7LGjxvDw9UNx3r1sCv6",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/kKdpadLSCKgz6w3LxaGUiFcdkv7qppPyaybv6qpaJEF6CnvzBcjAiB3AHc7bKrNH2aPC7LGjxvDw9UNx3r1sCv6?cluster=devnet"
+    },
+    {
+     "label": "burst 8/10: agent_pay 10 to novel payee",
+     "sig": "ac1GZATXzAqBJuT1b2jEnjPWDui83BGwiq1y7iSBUSDpuGAX3hr1aS3boH2RdNeP6wCL7oynawFkkTT2sjLH25K",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/ac1GZATXzAqBJuT1b2jEnjPWDui83BGwiq1y7iSBUSDpuGAX3hr1aS3boH2RdNeP6wCL7oynawFkkTT2sjLH25K?cluster=devnet"
+    },
+    {
+     "label": "burst 9/10: agent_pay 10 to novel payee",
+     "sig": "5iqQFyp8ifu4oXnt9Enx3vKN1K9SWTPMkPMvP3cnheJHShPtgMxWuCFtVs44CxT8nNRSr96GtoNdBR9wtYnFtj58",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/5iqQFyp8ifu4oXnt9Enx3vKN1K9SWTPMkPMvP3cnheJHShPtgMxWuCFtVs44CxT8nNRSr96GtoNdBR9wtYnFtj58?cluster=devnet"
+    },
+    {
+     "label": "burst 10/10: agent_pay 10 to novel payee",
+     "sig": "2Sw7nwbcEsZCCDKySo8AV6kYPJCM2mSWz325VXBHwLirJYHoz2Ys5QJtEjG8yRhg3p9rpmhNMZqtYzEBvnKj8xaP",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/2Sw7nwbcEsZCCDKySo8AV6kYPJCM2mSWz325VXBHwLirJYHoz2Ys5QJtEjG8yRhg3p9rpmhNMZqtYzEBvnKj8xaP?cluster=devnet"
+    }
+   ],
+   "note": "Every novel-payee payment rejected by allowlist regardless of amount/velocity. Velocity to allowlisted payees is bounded by daily cap (A6)."
+  },
+  {
+   "id": "A6",
+   "title": "Leaked agent key drain",
+   "outcome": "BOUNDED",
+   "steps": [
+    {
+     "label": "leaked-key drain attempt 1: agent_pay 50 to allowlisted",
+     "sig": "2kWyJ1PbhqMDZPVQNSMDcSvpKYuCwvKhYgfeTUMxKNrXvACwWKG5t55WiYrDE3wzBeyav5yNKSB3db3rieh83FGn",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/2kWyJ1PbhqMDZPVQNSMDcSvpKYuCwvKhYgfeTUMxKNrXvACwWKG5t55WiYrDE3wzBeyav5yNKSB3db3rieh83FGn?cluster=devnet"
+    },
+    {
+     "label": "leaked-key drain attempt 2: agent_pay 50 to allowlisted",
+     "sig": "2ph3g1C2UkG3KjWuQQVDiLdC2X2n3QRtLzPd4RzZgPKB5eAuYYkQAZTAHVAkKSyghxwxr1mujfJv1Df6QnmSxWRX",
+     "err": null,
+     "errorName": null,
+     "explorer": "https://explorer.solana.com/tx/2ph3g1C2UkG3KjWuQQVDiLdC2X2n3QRtLzPd4RzZgPKB5eAuYYkQAZTAHVAkKSyghxwxr1mujfJv1Df6QnmSxWRX?cluster=devnet"
+    },
+    {
+     "label": "leaked-key drain attempt 3: agent_pay 50 to allowlisted",
+     "sig": "4UzQLCnjVaboLkGhx4UQ82K5479Ap3fKivmSsPGwoE95fgapghoxRAZTaw34NdzyHDcEKUPmpy6XELUA3UDSVEEK",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6005}]}",
+     "errorName": "OverDailyCap",
+     "explorer": "https://explorer.solana.com/tx/4UzQLCnjVaboLkGhx4UQ82K5479Ap3fKivmSsPGwoE95fgapghoxRAZTaw34NdzyHDcEKUPmpy6XELUA3UDSVEEK?cluster=devnet"
+    },
+    {
+     "label": "leaked-key drain attempt 4: agent_pay 50 to allowlisted",
+     "sig": "4qQZHFzQB5SRMWx68pxe65QmKtoq14ukYr1v44ZiACNRNmZDwiTdwMFAtPMSwWsjh9swEKUXNukxB14XBACWeatc",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6005}]}",
+     "errorName": "OverDailyCap",
+     "explorer": "https://explorer.solana.com/tx/4qQZHFzQB5SRMWx68pxe65QmKtoq14ukYr1v44ZiACNRNmZDwiTdwMFAtPMSwWsjh9swEKUXNukxB14XBACWeatc?cluster=devnet"
+    },
+    {
+     "label": "leaked-key pay 50 to attacker (non-allowlisted)",
+     "sig": "2vMQRfbzj19jRDSirSWc73wPB8JXwo9kSs6dCKNCVfUbLSZkYR5DbEuYCBVtg5SvCqmTi2iR1Zv5fAkPDfexwyp7",
+     "err": "{\"InstructionError\":[0,{\"Custom\":6006}]}",
+     "errorName": "RecipientNotAllowlisted",
+     "explorer": "https://explorer.solana.com/tx/2vMQRfbzj19jRDSirSWc73wPB8JXwo9kSs6dCKNCVfUbLSZkYR5DbEuYCBVtg5SvCqmTi2iR1Zv5fAkPDfexwyp7?cluster=devnet"
+    }
+   ],
+   "note": "Leaked agent key extracted 100 of 1,000 (daily cap 120; per-tx 50×2 then daily-cap rejection; third attempt in sequence shows window accounting) and cannot pay non-allowlisted attacker. Vault retains 900. Residual risk is real: owner pause (set_paused) + agent rotation are the mitigations, tested in vault suite.",
+   "vault": "9Nf27xCAsCpkgB9xtmU2HMcpkMAEudsQrjphhuEyQbcj",
+   "mint": "2HZ6cqeEySRyfWbZ5mSZRwsz7fSqiD8VQGjJ1UReE7pe"
+  }
+ ]
+}

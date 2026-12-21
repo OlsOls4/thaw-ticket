@@ -1,0 +1,55 @@
+{
+ "receipt": {
+  "payload": {
+   "version": "thaw-receipt/1",
+   "receiptId": "b6f19451-e6a9-41d8-9d03-7cd24a5c5e58",
+   "nonce": "fe08d6a1-6a22-4fc8-9fd7-89ff40390050",
+   "issuedAt": "2026-12-21T09:05:54.333Z",
+   "expiresAt": "2026-12-21T09:15:54.333Z",
+   "agent": {
+    "id": "CUREyABiEmTdYkCDzG94rPPTeahv6jPbndrfWVjscjV6",
+    "wallet": "CUREyABiEmTdYkCDzG94rPPTeahv6jPbndrfWVjscjV6"
+   },
+   "mandate": {
+    "id": "mandate-1",
+    "owner": "BSZtvqwX1umnxtP28jaFz33tD7RwnbitcGVK8RpAwPeq",
+    "description": "Agent spend mandate enforced by thaw-vault (devnet)"
+   },
+   "policy": {
+    "version": "1",
+    "threshold": "5000000",
+    "currency": "base-units",
+    "triggeredRule": "over_per_tx_cap"
+   },
+   "action": {
+    "type": "payment",
+    "amount": "25.00",
+    "currency": "demo-USD (devnet)",
+    "recipient": "9noLK9De6WTUEjUjnMs1fbckvkxMESaNsY1VQx5LigJX",
+    "purpose": "buy premium dataset (devnet demo)",
+    "merchant": "9noLK9De6WTUEjUjnMs1fbckvkxMESaNsY1VQx5LigJX",
+    "resource": "ticket:0"
+   },
+   "actionHash": "a85a8ee5da600beed7f0846f44ac456235785ce1665f939d5f4ad118d8f92f68",
+   "approvals": [
+    {
+     "approverId": "BSZtvqwX1umnxtP28jaFz33tD7RwnbitcGVK8RpAwPeq",
+     "approvedAt": "2026-12-21T09:05:54.332Z",
+     "onchainTicket": "FfAAdqmDov43EoW9WWFkWdhaNKK2HVNGEZS97M68hyuF",
+     "actionHash": "a15b8910d3c4935cdf39d1358d3bc407bf2a8e6c3529901ee85b7d05eae90d3c"
+    }
+   ],
+   "quorum": {
+    "required": 1,
+    "of": 1
+   },
+   "executionTx": "24nMgvJbzapEpJKMwj4VbrK5ibwLRUBkJRgvPQidLYvQSijZQvNrY9u88J5aEto358LVrmY3RDKm7uotezdbNQhE",
+   "issuer": "thaw-devnet-demo-issuer"
+  },
+  "signature": "BYKWAgXxfrXuvyxoggewuRJag6HzcTQRoettx5tOhRUCDwm4R1IlzWts+8GYgjWkBOGfFXr5nOFEjZyhJyvyBQ==",
+  "alg": "Ed25519"
+ },
+ "issuerPublicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAxiew3sO8UcIl8H/sQBzqxYGt+2QtfZr73Z6mCQx/dRw=\n-----END PUBLIC KEY-----\n",
+ "vault": "4Ze2nWm8T3XJgEvs8vFfU7Z93MVTPy4qqU1nTwQ2JoVs",
+ "mint": "4523qWZAv3qQGVmPAsM4XreKGJ9FF24jkKjNxCSiH5PJ"
+}
