@@ -31,8 +31,10 @@ const merchant = loadOrCreate('devnet-demo-merchant.json');
 if (existsSync(configUrl)) {
   const cfg = JSON.parse(readFileSync(configUrl, 'utf8'));
   const info = await conn.getAccountInfo(new PublicKey(cfg.vault));
-  if (info) { console.log('reusing existing devnet demo vault', cfg.vault, 'mint', cfg.mint); process.exit(0); }
-  console.log('config vault not onchain; recreating');
+  // Pre-velocity vaults (411B layout) are unreadable by the upgraded
+  // program (619B); recreate instead of reusing a broken demo vault.
+  if (info && info.data.length >= 619) { console.log('reusing existing devnet demo vault', cfg.vault, 'mint', cfg.mint); process.exit(0); }
+  console.log(info ? 'config vault is pre-velocity layout; recreating' : 'config vault not onchain; recreating');
 }
 console.log('owner/funder', owner.publicKey.toBase58(), 'balance', (await conn.getBalance(owner.publicKey)) / LAMPORTS_PER_SOL, 'SOL');
 if ((await conn.getBalance(agent.publicKey)) < 0.02 * LAMPORTS_PER_SOL) {
@@ -46,17 +48,18 @@ const vaultToken = getAssociatedTokenAddressSync(mint, vault, true);
 await getOrCreateAssociatedTokenAccount(conn, owner, mint, merchant.publicKey);
 const disc = (n) => createHash('sha256').update(`global:${n}`).digest().subarray(0, 8);
 const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+const i64 = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
 const k = (pubkey, s, w) => ({ pubkey, isSigner: s, isWritable: w });
 const allowlist = Buffer.concat([Buffer.from([1, 0, 0, 0]), merchant.publicKey.toBuffer()]);
 const initSig = await sendAndConfirmTransaction(conn, new Transaction().add(new TransactionInstruction({
   programId,
   keys: [k(owner.publicKey, true, true), k(mint, false, false), k(vault, false, true), k(vaultToken, false, true),
          k(TOKEN_PROGRAM_ID, false, false), k(ASSOCIATED_TOKEN_PROGRAM_ID, false, false), k(SystemProgram.programId, false, false)],
-  data: Buffer.concat([disc('initialize_vault'), agent.publicKey.toBuffer(), u64(5_000_000), u64(12_000_000), allowlist]),
+  data: Buffer.concat([disc('initialize_vault'), agent.publicKey.toBuffer(), u64(5_000_000), u64(12_000_000), i64(600), u64(5_000_000), allowlist]), // velocity 600s, threshold = per-tx cap
 })), [owner], { commitment: 'confirmed' });
 await mintTo(conn, owner, mint, vaultToken, owner, 1_000_000_000);
 const config = { mode: 'devnet', rpcUrl: DEVNET_RPC, programId: PROGRAM_ID, vault: vault.toBase58(),
-  mint: mint.toBase58(), threshold: '5.00', perTxCapBaseUnits: '5000000', dailyCapBaseUnits: '12000000',
+  mint: mint.toBase58(), threshold: '5.00', perTxCapBaseUnits: '5000000', dailyCapBaseUnits: '12000000', velocityWindowSecs: 600, velocityThresholdBaseUnits: '5000000',
   owner: owner.publicKey.toBase58(), agent: agent.publicKey.toBase58(), merchant: merchant.publicKey.toBase58(),
   initTx: initSig, createdAt: new Date().toISOString(),
   note: 'Devnet demo: self-minted demo-USD, demo burner keys, no real funds.' };

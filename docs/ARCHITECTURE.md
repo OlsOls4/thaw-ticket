@@ -15,7 +15,8 @@ flowchart LR
 
 ## Components
 - **thaw-vault** (Anchor, ~700 lines Rust): vault PDA holds tokens; policy
-  (per-tx cap, rolling daily cap, recipient allowlist ≤8, pause/kill switch,
+  (per-tx cap, rolling daily cap, velocity aggregation over 4 bounded
+  recipient+purpose slots, recipient allowlist ≤8, pause/kill switch,
   policy version); ticket PDAs hash-bound to vault+nonce+amount+recipient+
   mint+purpose+expiry+policy version. Instructions: initialize_vault,
   agent_pay, propose_payment, propose_policy_change, thaw (owner-only,

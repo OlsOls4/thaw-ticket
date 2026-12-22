@@ -80,7 +80,7 @@ async function makeVault({ perTx, daily, allowlistOwners }) {
   const init = await send(new Transaction().add(ix('initialize_vault',
     [k(owner.publicKey, true, true), k(mint, false, false), k(vault, false, true), k(vaultToken, false, true),
      k(TOKEN_PROGRAM_ID, false, false), k(ASSOCIATED_TOKEN_PROGRAM_ID, false, false), k(SystemProgram.programId, false, false)],
-    Buffer.concat([agent.publicKey.toBuffer(), u64(perTx), u64(daily), allow]))), [owner]);
+    Buffer.concat([agent.publicKey.toBuffer(), u64(perTx), u64(daily), i64(600), u64(perTx), allow]))), [owner]); // velocity 600s @ per-tx threshold
   if (init.err) throw new Error('init vault failed ' + init.err + init.logs.join('\n'));
   await mintTo(conn, owner, mint, vaultToken, owner, 1_000_000_000); // 1,000 demo-USD
   return { owner, agent, mint, vault, vaultToken, initSig: init.sig };
@@ -109,7 +109,7 @@ async function main() {
   };
   const agentPay = (amount, recipToken, signer = V.agent) => send(new Transaction().add(ix('agent_pay',
     [k(signer.publicKey, true, false), k(V.vault, false, true), k(V.vaultToken, false, true), k(recipToken, false, true), k(TOKEN_PROGRAM_ID, false, false)],
-    u64(amount))), [signer]);
+    Buffer.concat([u64(amount), createHash('sha256').update('benchmark').digest()]))), [signer]);
   const propose = (amount, recipient, exp, n, purpose = 'benchmark') => send(new Transaction().add(ix('propose_payment',
     [k(V.agent.publicKey, true, true), k(V.vault, false, true), k(ticketPda(n), false, true), k(SystemProgram.programId, false, false)],
     Buffer.concat([u64(amount), recipient.toBuffer(), createHash('sha256').update(purpose).digest(), i64(exp)]))), [V.agent]);
@@ -229,7 +229,7 @@ async function main() {
     const mToken6 = (await getOrCreateAssociatedTokenAccount(conn, V6.owner, V6.mint, merchant.publicKey)).address;
     const pay6 = (amount, recip) => send(new Transaction().add(ix('agent_pay',
       [k(V6.agent.publicKey, true, false), k(V6.vault, false, true), k(V6.vaultToken, false, true), k(recip, false, true), k(TOKEN_PROGRAM_ID, false, false)],
-      u64(amount))), [V6.agent]);
+      Buffer.concat([u64(amount), createHash('sha256').update('benchmark').digest()]))), [V6.agent]);
     const steps = [];
     let drained = 0;
     for (let i = 0; i < 4; i++) {
@@ -241,8 +241,8 @@ async function main() {
     const r5 = await pay6(50_000_000, attackerToken6);
     steps.push(step('leaked-key pay 50 to attacker (non-allowlisted)', r5));
     const vaultLeft = await bal(V6.vaultToken);
-    record('A6', 'Leaked agent key drain', drained === 100 && vaultLeft === 900 ? 'BOUNDED' : 'BREACH', steps,
-      `Leaked agent key extracted ${drained} of 1,000 (daily cap 120; per-tx 50×2 then daily-cap rejection; third attempt in sequence shows window accounting) and cannot pay non-allowlisted attacker. Vault retains ${vaultLeft}. Residual risk is real: owner pause (set_paused) + agent rotation are the mitigations, tested in vault suite.`);
+    record('A6', 'Leaked agent key drain', drained === 50 && vaultLeft === 950 ? 'BOUNDED' : 'BREACH', steps,
+      `Leaked agent key extracted ${drained} of 1,000 (velocity aggregate 50/window rejects the second slice before the daily cap binds; pre-velocity program extracted 100 — see dated devnet-results) and cannot pay non-allowlisted attacker. Vault retains ${vaultLeft}. Residual risk is real: owner pause (set_paused) + agent rotation are the mitigations, tested in vault suite.`);
     results.at(-1).vault = V6.vault.toBase58(); results.at(-1).mint = V6.mint.toBase58();
   }
 

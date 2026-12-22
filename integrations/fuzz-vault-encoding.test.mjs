@@ -46,13 +46,15 @@ test('property: propose_payment / initialize_vault arg encoding roundtrips (seed
     assert.equal(new PublicKey(data.subarray(16, 48)).toBase58(), recipient.toBase58());
     assert.deepEqual(data.subarray(48, 80), purpose);
     assert.equal(Number(data.readBigInt64LE(80)), expiry);
-    // initialize_vault: agent + caps + vec<Pubkey> (u32le len + keys)
+    // initialize_vault: agent + caps + velocity window/threshold + vec<Pubkey>
     const allow = Array.from({ length: Math.floor(r() * 9) }, () => Keypair.generate().publicKey);
     const init = Buffer.concat([disc('initialize_vault'), Keypair.generate().publicKey.toBuffer(),
-      u64(5_000_000), u64(12_000_000), Buffer.from([allow.length, 0, 0, 0]),
+      u64(5_000_000), u64(12_000_000), i64(600), u64(5_000_000), Buffer.from([allow.length, 0, 0, 0]),
       ...allow.map(k => k.toBuffer())]);
-    assert.equal(init.readUInt32LE(8 + 32 + 16), allow.length);
-    assert.equal(init.length, 8 + 32 + 16 + 4 + allow.length * 32);
+    assert.equal(Number(init.readBigInt64LE(8 + 32 + 16)), 600);
+    assert.equal(init.readBigUInt64LE(8 + 32 + 24), 5_000_000n);
+    assert.equal(init.readUInt32LE(8 + 32 + 32), allow.length);
+    assert.equal(init.length, 8 + 32 + 32 + 4 + allow.length * 32);
   }
   // u64/i64 boundary values encode exactly.
   assert.equal(u64(0xffffffffffffffffn).readBigUInt64LE(0), 0xffffffffffffffffn);
@@ -74,7 +76,7 @@ test('property: toBaseUnits exact for decimal strings (seed 11)', () => {
 
 // Build synthetic account buffers at the exact Rust layout offsets.
 function vaultBuffer(r) {
-  const d = Buffer.alloc(8 + 32 * 3 + 8 * 2 + 8 + 8 + 1 + 8 + 8 + 32 * 8 + 1 + 1);
+  const d = Buffer.alloc(8 + 32 * 3 + 8 * 2 + 8 + 8 + 1 + 8 + 8 + 32 * 8 + 1 + 1 + 8 + 8 + 48 * 4);
   const pk = (o) => Keypair.generate().publicKey.toBuffer().copy(d, o);
   pk(8); pk(40); pk(72);
   d.writeBigUInt64LE(BigInt(Math.floor(r() * 1e9)), 104);

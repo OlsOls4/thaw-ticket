@@ -52,7 +52,9 @@ The devnet benchmark matrix (7 blocked / 1 bounded / 0 breached, explorer-verifi
 txs) is in the <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/devnet-results.md">repo</a>.
 Policy here: $10.00 per-tx threshold, rolling 10-minute velocity window
 (same recipient+purpose aggregates toward the threshold), $25.00 daily
-cap, simulated USDC.</p>
+cap, simulated USDC. The same velocity aggregation now also runs
+<b>onchain</b> in the devnet program (4 bounded slots per vault;
+17/17 devnet velocity tests in the repo).</p>
 
 <div class="grid" id="attacks" role="group" aria-label="Choose an attack"></div>
 

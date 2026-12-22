@@ -85,7 +85,7 @@ export class DevnetGate {
     }
     if (Number(item.price) <= Number(this.threshold)) {
       try {
-        const r = await this.client.pay({ amount: this.baseUnits(item), recipient: this.merchantKp.publicKey.toBase58() });
+        const r = await this.client.pay({ amount: this.baseUnits(item), recipient: this.merchantKp.publicKey.toBase58(), purpose: action.purpose });
         this.log('AUTO_APPROVED_IN_CAP', { itemId, amount: item.price, agent: agent.id, signature: r.signature });
         return { status: 200, released: item.resource, autoApproved: true, signature: r.signature,
                  explorer: explorerTx(r.signature),

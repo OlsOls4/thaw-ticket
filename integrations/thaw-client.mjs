@@ -20,7 +20,7 @@ export const toBaseUnits = (amount, decimals = 6) => {
 };
 export const STATUS = ['frozen', 'thawed', 'executed', 'denied', 'expired'];
 
-export const VAULT_SPACE = 411, TICKET_SPACE = 227, MAX_ALLOWLIST = 8;
+export const VAULT_SPACE = 619, TICKET_SPACE = 227, MAX_ALLOWLIST = 8, MAX_VELOCITY_SLOTS = 4;
 export function decodeVault(d) {
   // Fail closed on truncated/corrupt account data (fuzz finding, wave 3):
   // never return garbage fields from a short buffer.
@@ -30,12 +30,22 @@ export function decodeVault(d) {
   if (allowlistLen > MAX_ALLOWLIST) throw new Error(`vault account allowlist_len ${allowlistLen} > MAX_ALLOWLIST ${MAX_ALLOWLIST} (corrupt account data)`);
   const allowlist = [];
   for (let i = 0; i < allowlistLen; i++) allowlist.push(pk(153 + i * 32));
+  // Velocity fields appended after bump (offset 410): window i64 @411,
+  // threshold u64 @419, slots @427 (48B each: keyHash32 windowStart8 aggregate8).
+  const velocitySlots = [];
+  for (let i = 0; i < MAX_VELOCITY_SLOTS; i++) {
+    const o = 427 + i * 48;
+    velocitySlots.push({ keyHash: Buffer.from(d.subarray(o, o + 32)).toString('hex'),
+      windowStart: Number(d.readBigInt64LE(o + 32)), aggregate: d.readBigUInt64LE(o + 40).toString() });
+  }
   return {
     owner: pk(8), agent: pk(40), mint: pk(72),
     perTxCap: d.readBigUInt64LE(104).toString(), dailyCap: d.readBigUInt64LE(112).toString(),
     windowStart: Number(d.readBigInt64LE(120)), spentInWindow: d.readBigUInt64LE(128).toString(),
     paused: d[136] === 1, policyVersion: d.readBigUInt64LE(137).toString(),
     ticketNonce: d.readBigUInt64LE(145).toString(), allowlist,
+    velocityWindowSecs: Number(d.readBigInt64LE(411)),
+    velocityThreshold: d.readBigUInt64LE(419).toString(), velocitySlots,
   };
 }
 export function decodeTicket(d) {
@@ -90,14 +100,14 @@ export class ThawClient {
     if (!info) return { nonce: String(nonce), status: 'not_found', ticket: pda.toBase58() };
     return { ticket: pda.toBase58(), ...decodeTicket(info.data) };
   }
-  /** In-cap payment. Throws (program rejects) if over cap / not allowlisted / paused — then use proposePayment. */
-  async pay({ amount, recipient }) {
+  /** In-cap payment. Throws (program rejects) if over cap / velocity aggregate / not allowlisted / paused — then use proposePayment. */
+  async pay({ amount, recipient, purpose = '' }) {
     this.requireAgent();
     const recip = new PublicKey(recipient);
     const recipToken = getAssociatedTokenAddressSync(this.mint, recip, true);
     const tx = new Transaction().add(this.ix('agent_pay',
       [k(this.agent.publicKey, true, false), k(this.vault, false, true), k(this.vaultToken(), false, true), k(recipToken, false, true), k(TOKEN_PROGRAM_ID, false, false)],
-      u64(amount)));
+      Buffer.concat([u64(amount), createHash('sha256').update(purpose).digest()])));
     const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
     return { status: 'executed', signature, amount: String(amount), recipient, cluster: 'devnet' };
   }

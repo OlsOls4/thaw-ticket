@@ -71,7 +71,7 @@ async function main() {
   await expectOk("initialize_vault", new Transaction().add(ix("initialize_vault",
     [k(owner.publicKey, true, true), k(mint, false, false), k(vault, false, true), k(vaultToken, false, true),
      k(TOKEN_PROGRAM_ID, false, false), k(ASSOCIATED_TOKEN_PROGRAM_ID, false, false), k(SystemProgram.programId, false, false)],
-    Buffer.concat([agent.publicKey.toBuffer(), u64(PER_TX), u64(DAILY), allowlist]))), [owner]);
+    Buffer.concat([agent.publicKey.toBuffer(), u64(PER_TX), u64(DAILY), i64(0), u64(0), allowlist]))), [owner]); // velocity disabled here; see velocity.test.mjs
 
   await mintTo(conn, owner, mint, vaultToken, owner, 1_000_000_000);
   const bal = async (a) => Number((await conn.getTokenAccountBalance(a)).value.amount);
@@ -79,7 +79,7 @@ async function main() {
 
   const agentPay = (amount, recipToken) => new Transaction().add(ix("agent_pay",
     [k(agent.publicKey, true, false), k(vault, false, true), k(vaultToken, false, true), k(recipToken, false, true), k(TOKEN_PROGRAM_ID, false, false)],
-    u64(amount)));
+    Buffer.concat([u64(amount), createHash("sha256").update("test-pay").digest()])));
 
   await expectOk("agent_pay in-cap 3.0", agentPay(3_000_000, merchantToken), [agent]);
   await expectFail("agent_pay over per-tx cap 6.0", agentPay(6_000_000, merchantToken), [agent], "OverPerTxCap");

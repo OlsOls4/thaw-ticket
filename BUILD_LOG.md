@@ -242,3 +242,28 @@ vault suite re-run — most is SOL parked in generated test keypairs).
 Tests after wave: root 18/18 (9 receipt/gate + 5 canonical-hash + 4 fuzz),
 integrations 12/12 (8 prior + 4 fuzz), thaw-vault devnet suite re-run
 33/33. Nothing published/submitted externally.
+
+## 2026-12-22 — Onchain velocity aggregation (devnet upgrade)
+- thaw-vault program upgraded on devnet (same ID
+  BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g, slot 535965830,
+  upgrade tx 5KAnGUkaTrdQs4AjgPJctNrEXj3FVfJ4YWjSJqu4sZg1992D9a15dnq3fjxgJ57qekJnRcF6AFux6BDkZ4kKLpjq,
+  .so 322,512B). CLI buffer writes failed max-retries (devnet RPC 429s);
+  buffer completed via paced manual Write txs, then CLI extend+upgrade.
+  Net deployer spend ~0.026 devnet SOL for upgrade; balance after
+  upgrade+devnet suites 1.733 SOL (test funding parked in generated keys).
+- Design: vault state appends velocity_window_secs + velocity_threshold
+  + 4 bounded slots keyed hash(recipient||purpose_hash), anchored window,
+  aggregate>threshold rejected pre-release (OverVelocityAggregate ->
+  propose ticket), 5th live key fails closed (VelocitySlotsFull),
+  policy changes never reset slots, only autonomous agent_pay counts.
+  initialize_vault/agent_pay signatures changed (purpose_hash on pay);
+  all in-repo callers/decoders updated. Pre-velocity vaults (411B) are
+  unreadable by upgraded program (619B) — fresh vault required.
+- Tests: local Surfpool velocity 15/15 + main 31/31; devnet velocity
+  17/17 (vault 3oDGizLdCuFUXjtPxuGqbDMjyLTKvdyKL14KLZ7s2rK5, split slice
+  frozen, thawed-ticket path executes, different recipient/purpose pass,
+  slots-full fail-closed, cap-raise non-reset, expiry pass) + main
+  devnet suite re-run 33/33. Root 41/41, integrations 12/12.
+- Honest limits: anchored-window boundary evasion + recipient/purpose
+  rotation bounded by daily cap; velocity params not policy-ticket
+  changeable yet; unaudited.

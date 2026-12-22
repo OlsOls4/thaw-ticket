@@ -3,7 +3,11 @@
 //! Agents can spend. They can't approve themselves.
 //!
 //! - In-cap payments: the agent key pays autonomously from a vault PDA,
-//!   bounded by onchain per-tx + daily caps and a recipient allowlist.
+//!   bounded by onchain per-tx + daily caps, a recipient allowlist, and a
+//!   rolling velocity window: released slices to the same
+//!   recipient+purpose aggregate toward a velocity threshold, so slicing
+//!   an over-threshold buy into in-cap pieces freezes (rejected here;
+//!   the agent must propose a hash-bound ticket for human thaw).
 //!   (Composition note: in-cap spend can alternatively be delegated via the
 //!   native Solana Subscriptions & Allowances program; this vault is the
 //!   escrow/enforcement adapter for the freeze/thaw path. See BUILD_LOG.md.)
@@ -22,6 +26,10 @@ declare_id!("BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g");
 
 pub const MAX_ALLOWLIST: usize = 8;
 pub const WINDOW_SECS: i64 = 86_400;
+/// Bounded velocity ledger: fixed slots keyed by
+/// hash(recipient || purpose_hash). See VelocitySlot limits below.
+pub const MAX_VELOCITY_SLOTS: usize = 4;
+pub const MAX_VELOCITY_WINDOW_SECS: i64 = 86_400;
 
 pub const KIND_PAYMENT: u8 = 0;
 pub const KIND_POLICY: u8 = 1;
@@ -42,10 +50,24 @@ pub mod thaw_vault {
         agent: Pubkey,
         per_tx_cap: u64,
         daily_cap: u64,
+        velocity_window_secs: i64,
+        velocity_threshold: u64,
         allowlist: Vec<Pubkey>,
     ) -> Result<()> {
         require!(allowlist.len() <= MAX_ALLOWLIST, ThawError::AllowlistTooBig);
         require!(per_tx_cap > 0 && daily_cap >= per_tx_cap, ThawError::BadCaps);
+        // Velocity: window 0 disables. When enabled the threshold is the
+        // aggregate ceiling per recipient+purpose per window; requiring
+        // threshold >= per_tx_cap keeps a single in-cap payment releasable
+        // (it is the *aggregate* of slices that freezes).
+        require!(
+            (0..=MAX_VELOCITY_WINDOW_SECS).contains(&velocity_window_secs),
+            ThawError::BadCaps
+        );
+        require!(
+            velocity_window_secs == 0 || velocity_threshold >= per_tx_cap,
+            ThawError::BadCaps
+        );
         let now = Clock::get()?.unix_timestamp;
         let vault = &mut ctx.accounts.vault;
         vault.owner = ctx.accounts.owner.key();
@@ -64,6 +86,9 @@ pub mod thaw_vault {
         }
         vault.allowlist_len = allowlist.len() as u8;
         vault.bump = ctx.bumps.vault;
+        vault.velocity_window_secs = velocity_window_secs;
+        vault.velocity_threshold = velocity_threshold;
+        vault.velocity_slots = [VelocitySlot::default(); MAX_VELOCITY_SLOTS];
         emit!(VaultInitialized {
             vault: vault.key(),
             owner: vault.owner,
@@ -74,8 +99,11 @@ pub mod thaw_vault {
         Ok(())
     }
 
-    /// Autonomous in-cap payment by the agent key.
-    pub fn agent_pay(ctx: Context<AgentPay>, amount: u64) -> Result<()> {
+    /// Autonomous in-cap payment by the agent key. `purpose_hash` binds
+    /// the velocity aggregation key (recipient+purpose), mirroring the
+    /// SDK/lab gate; rotating purpose/recipient is a stated residual
+    /// bounded by the daily cap.
+    pub fn agent_pay(ctx: Context<AgentPay>, amount: u64, purpose_hash: [u8; 32]) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let vault = &mut ctx.accounts.vault;
         require!(!vault.paused, ThawError::Paused);
@@ -97,6 +125,35 @@ pub mod thaw_vault {
             .checked_add(amount)
             .ok_or(ThawError::Overflow)?;
         require!(new_spent <= vault.daily_cap, ThawError::OverDailyCap);
+
+        // Velocity aggregation (split-payment defence): released slices
+        // to the same recipient+purpose inside the window aggregate
+        // toward velocity_threshold. Over-aggregate is rejected before
+        // release — the agent must freeze a ticket for human thaw,
+        // exactly like OverPerTxCap. Policy changes never touch the
+        // slots, so raising caps cannot reset the window.
+        let mut velocity_aggregate = 0u64;
+        if vault.velocity_window_secs > 0 {
+            let key_hash = velocity_key_hash(&recipient_owner, &purpose_hash);
+            let slot_idx = vault.velocity_slot_for(&key_hash, now)?;
+            let (window_secs, threshold) = (vault.velocity_window_secs, vault.velocity_threshold);
+            let slot = &mut vault.velocity_slots[slot_idx];
+            if slot.key_hash != key_hash || now >= slot.window_start + window_secs {
+                // Fresh or expired slot: anchor a new window at this slice.
+                slot.key_hash = key_hash;
+                slot.window_start = now;
+                slot.aggregate = 0;
+            }
+            velocity_aggregate = slot
+                .aggregate
+                .checked_add(amount)
+                .ok_or(ThawError::Overflow)?;
+            require!(
+                velocity_aggregate <= threshold,
+                ThawError::OverVelocityAggregate
+            );
+            slot.aggregate = velocity_aggregate;
+        }
         vault.spent_in_window = new_spent;
 
         let vault_key = vault.key();
@@ -120,6 +177,7 @@ pub mod thaw_vault {
             recipient: recipient_owner,
             amount,
             spent_in_window: spent,
+            velocity_aggregate,
         });
         Ok(())
     }
@@ -474,6 +532,10 @@ fn policy_action_hash(
     .to_bytes()
 }
 
+fn velocity_key_hash(recipient: &Pubkey, purpose_hash: &[u8; 32]) -> [u8; 32] {
+    hashv(&[b"thaw-velocity-v1", recipient.as_ref(), purpose_hash]).to_bytes()
+}
+
 // ---------- State ----------
 
 #[account]
@@ -491,9 +553,51 @@ pub struct Vault {
     pub allowlist: [Pubkey; MAX_ALLOWLIST],
     pub allowlist_len: u8,
     pub bump: u8,
+    // Velocity fields appended after `bump` so pre-velocity field offsets
+    // are unchanged for decoders. NOTE: account size grew, so vaults
+    // created by the pre-velocity program are not readable by this
+    // program version — create a fresh vault (devnet prototype).
+    pub velocity_window_secs: i64,
+    pub velocity_threshold: u64,
+    pub velocity_slots: [VelocitySlot; MAX_VELOCITY_SLOTS],
 }
 impl Vault {
-    pub const SPACE: usize = 8 + 32 * 3 + 8 * 2 + 8 + 8 + 1 + 8 + 8 + 32 * MAX_ALLOWLIST + 1 + 1;
+    pub const SPACE: usize = 8 + 32 * 3 + 8 * 2 + 8 + 8 + 1 + 8 + 8 + 32 * MAX_ALLOWLIST + 1 + 1
+        + 8 + 8 + VelocitySlot::SPACE * MAX_VELOCITY_SLOTS;
+
+    /// Pick the slot for `key_hash`: its live slot if present, else an
+    /// empty/expired slot to reuse. If every slot holds a different live
+    /// key, fail closed (VelocitySlotsFull) rather than evicting a live
+    /// aggregate an attacker could then re-slice against.
+    fn velocity_slot_for(&self, key_hash: &[u8; 32], now: i64) -> Result<usize> {
+        let mut reusable: Option<usize> = None;
+        for (i, slot) in self.velocity_slots.iter().enumerate() {
+            if slot.key_hash == *key_hash {
+                return Ok(i);
+            }
+            if reusable.is_none()
+                && (slot.aggregate == 0 || now >= slot.window_start + self.velocity_window_secs)
+            {
+                reusable = Some(i);
+            }
+        }
+        reusable.ok_or_else(|| ThawError::VelocitySlotsFull.into())
+    }
+}
+
+/// One bounded velocity window, anchored at its first released slice
+/// (slices expire together; boundary/slow-drip evasion is bounded by
+/// the daily cap and stated in docs/SECURITY.md). Only autonomous
+/// `agent_pay` releases count; human-thawed executions do not (each
+/// already required an owner signature).
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Default)]
+pub struct VelocitySlot {
+    pub key_hash: [u8; 32],
+    pub window_start: i64,
+    pub aggregate: u64,
+}
+impl VelocitySlot {
+    pub const SPACE: usize = 32 + 8 + 8;
 }
 
 #[account]
@@ -681,6 +785,7 @@ pub struct AgentPaid {
     pub recipient: Pubkey,
     pub amount: u64,
     pub spent_in_window: u64,
+    pub velocity_aggregate: u64,
 }
 #[event]
 pub struct TicketFrozen {
@@ -739,6 +844,10 @@ pub enum ThawError {
     OverPerTxCap,
     #[msg("over daily cap: freeze a ticket instead")]
     OverDailyCap,
+    #[msg("over velocity aggregate: slices to this recipient+purpose froze; freeze a ticket instead")]
+    OverVelocityAggregate,
+    #[msg("velocity slots full: freeze a ticket instead")]
+    VelocitySlotsFull,
     #[msg("recipient not allowlisted")]
     RecipientNotAllowlisted,
     #[msg("overflow")]

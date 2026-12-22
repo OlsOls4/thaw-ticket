@@ -93,26 +93,32 @@ their flaw predicts).
 | Stale-policy approval (approve under old rules) | Policy version inside action hash; bump invalidates stale tickets | Devnet tests; hash construction in `receipt/receipt.mjs` |
 | Malicious merchant inflating the charge | Receipt binds amount/recipient; merchant releasing against a different action fails its own verify | Conformance L2.1–L2.2 |
 | Impersonated payee / novel-payee burst | Allowlist for in-cap spend; over-threshold freezes for human eyes | Benchmark novel-payee vector; vault allowlist tests |
-| Split-payment under threshold (slice an over-threshold buy into in-cap pieces) | Rolling 10-min velocity window keyed recipient+purpose: released slices aggregate toward threshold, freeze at aggregate; policy changes never reset the window | Conformance L5.1–L5.2; attack lab split-payment (frozen at aggregate 19.98); `tests/velocity.test.mjs` |
+| Split-payment under threshold (slice an over-threshold buy into in-cap pieces) | Rolling velocity window keyed recipient+purpose in SDK/lab **and onchain** (devnet program upgraded 22 Dec: 4 bounded slots in vault state, configurable window/threshold at initialize): released slices aggregate toward threshold, freeze at aggregate; policy changes never reset the window | Conformance L5.1–L5.2; attack lab split-payment (frozen at aggregate 19.98); `tests/velocity.test.mjs`; onchain `thaw-vault/tests/velocity.test.mjs` 17/17 devnet |
 | Approval-flag architecture (competitor pattern) | N/A — this is what we differentiate against | Conformance broken-unbound-flag adapter fails exactly L2+L4 (13/18) |
 | No-policy-freeze architecture | N/A — ditto | Conformance broken-no-policy-freeze fails exactly L3 (14/18) |
 
 ## Residual risks (stated plainly)
 
 - **Slow-drip split evasion is bounded, not zero.** Velocity
-  aggregation closes burst splitting inside the 10-minute window;
+  aggregation closes burst splitting inside the window (10 minutes in
+  SDK/lab; onchain window/threshold are set at vault initialize);
   waiting out the window between slices (or rotating
   recipients/purposes) avoids aggregation, bounded by the daily cap.
-  The window is gate/SDK/lab logic today — the devnet program enforces
-  per-tx + daily caps onchain; onchain velocity aggregation is sprint
-  work, not claimed as live.
+  Onchain limits, stated plainly: 4 velocity slots per vault (a 5th
+  live recipient+purpose key fails closed to the ticket path), windows
+  anchor at the first slice (boundary evasion possible, daily-cap
+  bounded), only autonomous `agent_pay` releases count (human-thawed
+  executions don't — each needed an owner signature), and velocity
+  params are not yet changeable via policy tickets. Vaults created by
+  the pre-velocity program are not readable by the upgraded program
+  (account layout grew) — create a fresh vault.
 - **Leaked agent key is bounded, not zero.** It can spend up to the
   daily cap to allowlisted recipients until the owner pauses/rotates.
   Caps are a blast-radius control, not prevention.
 - **Demo issuer key.** Receipts from the offline gate/SDK demo are
   signed by a burner. Treat demo receipts as format proofs, not
   production evidence. Devnet receipts carry the real execution tx.
-- **Unaudited program.** ~700-line Anchor program, 33/33 devnet
+- **Unaudited program.** ~850-line Anchor program, 33/33 + 17/17 velocity devnet
   integration tests, bounded deterministic fuzz (receipt verifier +
   vault encoding/decoders). No formal verification, no audit yet.
 - **Upgrade authority.** The devnet program's upgrade authority is a
