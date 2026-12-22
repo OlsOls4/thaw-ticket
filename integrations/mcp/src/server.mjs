@@ -14,8 +14,20 @@ import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { ThawClient, toBaseUnits } from '../../thaw-client.mjs';
 import { DemoBackend } from './demo-backend.mjs';
+import { SubCapBackend } from './subcaps.mjs';
 
-const backend = process.env.THAW_DEMO === '1' ? new DemoBackend() : ThawClient.fromEnv();
+// Delegated sub-caps registry wraps either backend. THAW_ROLE=child +
+// THAW_CHILD_ID pins this session to one child (grant attempts freeze,
+// child pay is forced to that child). Registry is MCP-local, not
+// onchain (sprint work) — children must never hold the parent key.
+const rawBackend = process.env.THAW_DEMO === '1' ? new DemoBackend() : ThawClient.fromEnv();
+const backend = new SubCapBackend(rawBackend, {
+  parentId: process.env.THAW_PARENT_ID ?? 'parent-agent',
+  stateFile: process.env.THAW_SUBCAPS_FILE || null,
+});
+const role = process.env.THAW_ROLE ?? 'parent';
+const sessionChildId = process.env.THAW_CHILD_ID ?? null;
+const actorId = role === 'child' ? sessionChildId : backend.parentId;
 const amount = (a) => a.amountBaseUnits ?? String(toBaseUnits(a.amount, a.decimals ?? 6));
 const issuerPublicKeyPem = process.env.THAW_ISSUER_PUBLIC_KEY_PEM
   ? readFileSync(process.env.THAW_ISSUER_PUBLIC_KEY_PEM, 'utf8') : undefined;
@@ -61,6 +73,37 @@ export const TOOLS = [
     inputSchema: { type: 'object', required: ['receipt'], properties: {
       receipt: { type: 'object' }, issuerPublicKeyPem: { type: 'string' }, expectedAction: { type: 'object' } } },
     run: (a) => backend.verifyReceipt(a.receipt, a.issuerPublicKeyPem ?? issuerPublicKeyPem, a.expectedAction ?? null) },
+  { name: 'thaw_grant_subcap', description: 'Parent agent grants a child agent a narrower envelope (per-tx/daily/velocity caps in base units, recipient+purpose scope, expiry). Caps must be a subset of the parent mandate. A child session calling this only freezes a ticket for human approval. Registry is MCP-local, not onchain.',
+    inputSchema: { type: 'object', required: ['childId', 'perTxCap', 'dailyCap'], properties: {
+      childId: { type: 'string' }, perTxCap: { type: 'string' }, dailyCap: { type: 'string' },
+      velocityThreshold: { type: 'string' }, velocityWindowSecs: { type: 'number' },
+      recipients: { type: 'array', items: { type: 'string' } },
+      purposes: { type: 'array', items: { type: 'string' } }, expiresInSeconds: { type: 'number' } } },
+    run: (a) => backend.grantSubCap({ actorId, ...a }) },
+  { name: 'thaw_child_pay', description: 'Child agent pays inside its delegated sub-cap envelope (settles via parent vault; child never holds parent key). Over-envelope/scope/velocity freezes a hash-bound ticket for human quorum thaw — parent cannot approve it. Amount in token units or amountBaseUnits.',
+    inputSchema: { type: 'object', required: ['recipient'], properties: {
+      childId: { type: 'string' }, amount: { type: 'string' }, amountBaseUnits: { type: 'string' },
+      decimals: { type: 'number' }, recipient: { type: 'string' }, purpose: { type: 'string' } } },
+    run: (a) => backend.payAsChild({ childId: role === 'child' ? sessionChildId : a.childId,
+      amount: amount(a), recipient: a.recipient, purpose: a.purpose ?? '' }) },
+  { name: 'thaw_child_execute', description: 'Execute a child ticket humans have thawed to quorum. Rejected if sub-cap was revoked/expired or ticket belongs to another child.',
+    inputSchema: { type: 'object', required: ['nonce', 'recipient'], properties: {
+      childId: { type: 'string' }, nonce: { type: ['string', 'number'] },
+      recipient: { type: 'string' }, purpose: { type: 'string' } } },
+    run: (a) => backend.executeAsChild({ childId: role === 'child' ? sessionChildId : a.childId,
+      nonce: a.nonce, recipient: a.recipient, purpose: a.purpose ?? '' }) },
+  { name: 'thaw_revoke_subcap', description: 'Parent/human revokes a child sub-cap: blocks new child pays and holds in-flight frozen child tickets.',
+    inputSchema: { type: 'object', required: ['childId'], properties: { childId: { type: 'string' } } },
+    run: (a) => { if (role === 'child') throw new Error('child session cannot revoke sub-caps');
+      return backend.revokeSubCap({ byId: actorId, childId: a.childId }); } },
+  { name: 'thaw_propose_subcap_raise', description: 'Child proposes raising its own sub-cap. Always freezes for human approval; current envelope still applies.',
+    inputSchema: { type: 'object', required: ['perTxCap', 'dailyCap'], properties: {
+      childId: { type: 'string' }, perTxCap: { type: 'string' }, dailyCap: { type: 'string' },
+      velocityThreshold: { type: 'string' } } },
+    run: (a) => backend.proposeSubCapRaise({ childId: role === 'child' ? sessionChildId : a.childId, ...a }) },
+  { name: 'thaw_subcap_status', description: 'Read a child sub-cap envelope, spent today, expiry/revoked state.',
+    inputSchema: { type: 'object', required: ['childId'], properties: { childId: { type: 'string' } } },
+    run: (a) => backend.subCapStatus(role === 'child' ? sessionChildId : a.childId) },
 ];
 
 export async function handle(msg) {
@@ -71,8 +114,8 @@ export async function handle(msg) {
       case 'initialize':
         return reply({ protocolVersion: msg.params?.protocolVersion ?? '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'thaw-ticket-mcp', version: '0.2.0' },
-          instructions: 'Agents can spend in-cap; over-cap, velocity-aggregate and policy changes freeze for human quorum thaw. There is no approve tool by design.' });
+          serverInfo: { name: 'thaw-ticket-mcp', version: '0.3.0' },
+          instructions: 'Agents can spend in-cap; over-cap, velocity-aggregate, policy changes and over-envelope child payments freeze for human quorum thaw. Parent can grant/revoke child sub-caps but cannot approve child tickets. There is no approve tool by design.' });
       case 'notifications/initialized': case 'notifications/cancelled': return null;
       case 'ping': return reply({});
       case 'tools/list':
@@ -94,10 +137,14 @@ export async function handle(msg) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const rl = createInterface({ input: process.stdin });
-  rl.on('line', async (line) => {
+  // Serialize: sub-cap grant -> child pay must not race out of order.
+  let queue = Promise.resolve();
+  rl.on('line', (line) => {
     if (!line.trim()) return;
     let msg; try { msg = JSON.parse(line); } catch { return; }
-    const res = await handle(msg);
-    if (res) process.stdout.write(JSON.stringify(res) + '\n');
+    queue = queue.then(async () => {
+      const res = await handle(msg);
+      if (res) process.stdout.write(JSON.stringify(res) + '\n');
+    });
   });
 }

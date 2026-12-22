@@ -88,7 +88,7 @@ bounded by the optional `dailyCap`.
 ## Agent quickstart
 
 Give the agent the agent client (or the MCP server in
-`integrations/mcp/` — same shape, 6 tools, **no approve tool**):
+`integrations/mcp/` — same shape, **no approve tool**):
 
 ```js
 import { createGate, createAgentClient } from 'thaw-ticket';
@@ -116,12 +116,34 @@ agent.policy.threshold;                       // still '10.00'
 |---|---|
 | `createGate(opts)` | Merchant gate: `purchase`, `thaw`, `ticketStatus`, `proposePolicyChange`, `thawPolicyChange`, `verifyReceipt`, `policy`, `issuerPublicKeyPem` |
 | `createAgentClient(gate, {agentId})` | Agent side: `purchase/propose/execute/ticketStatus/proposePolicyChange`. **No approve/thaw, by design** |
-| `createOwnerClient(gate, {ownerId})` | Human side: `thaw/deny/thawPolicyChange/denyPolicyChange` — the only thaw surface |
+| `createOwnerClient(gate, {ownerId})` | Human side: `thaw/deny/thawPolicyChange/denyPolicyChange/revokeSubCap` — the only thaw surface |
+| `createChildClient(gate, {childId,parentId})` | Delegated child: `pay/execute/proposeRaise/grantSubCap(freezes)/subCapStatus`. **No thaw/revoke** |
 | `verifyReceipt(receipt, opts)` | Portable offline verification (signature, exact-action hash, quorum, agent≠approver, expiry, replay) |
 | `paymentActionHash`, `policyActionHash`, `purposeHash` | Canonical hashes, byte-identical to the devnet program |
 | `generateApproverKey()` | Ed25519 issuer keypair (PEM) |
 
 TypeScript types ship in `src/index.d.ts`.
+
+## Delegated sub-caps (multi-agent teams)
+
+```js
+import { createGate, createAgentClient, createChildClient, createOwnerClient } from 'thaw-ticket';
+const gate = createGate({ threshold: '10.00', dailyCap: '25.00',
+  approvers: ['owner', 'alice'], quorum: 2 });
+const parent = createAgentClient(gate, { agentId: 'parent' });
+const child = createChildClient(gate, { childId: 'researcher', parentId: 'parent' });
+parent.grantSubCap('researcher', { perTxCap: '2.00', dailyCap: '5.00',
+  velocityThreshold: '3.00', recipients: ['api.example'], purposes: ['data'],
+  expiresInSeconds: 3600 });            // must be narrower than parent mandate
+child.pay({ amount: '1.50', recipient: 'api.example', purpose: 'data' }); // 200 in-envelope
+child.pay({ amount: '4.00', recipient: 'api.example', purpose: 'data' }); // 402 frozen, human quorum
+// Parent cannot approve that ticket — only owner/alice thaw (2-of-2).
+parent.revokeSubCap('researcher');      // blocks new pays, holds in-flight tickets
+```
+
+Child self-raise and further delegation freeze for quorum; expiry and
+scope are enforced per payment. Registry is SDK/MCP-level (settlement
+via the parent vault/gate); an onchain child registry is sprint work.
 
 ## Prove it against your stack
 
@@ -134,7 +156,7 @@ broken adapters proving it discriminates. Publish your report.
 ## Honest limits
 
 Devnet/demo only; unaudited; demo issuer is a server burner (bind to
-owner wallet in production); quorum modelled 1-of-1 in the demo gate (onchain program enforces m-of-n);
+owner wallet in production); demo gate enforces distinct-human quorum when `approvers`/`quorum` are set (onchain program enforces m-of-n); sub-cap registry is SDK/MCP-level, not onchain;
 a leaked agent key can still spend up to its daily cap until paused —
 bounded, not zero. Full list: SECURITY.md. Benchmark (simulation +
 live devnet matrix, 7 blocked / 1 bounded / 0 breached):

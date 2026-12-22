@@ -6,6 +6,8 @@
 //                           Deliberately NO approve/thaw method — an agent
 //                           holding this client cannot approve itself.
 //   createOwnerClient(gate) human side: thaw/deny + policy-change freeze
+//   createChildClient(...)  delegated child: pay inside sub-cap envelope,
+//                           propose raise (freezes); no thaw/revoke/grant-apply
 //   verifyReceipt(...)      portable offline receipt verification
 //
 // The gate in this package is the offline/demo gate (simulated
@@ -36,7 +38,9 @@ export const DEVNET_PROGRAM_ID = 'BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g';
  * the merchant verifies it before releasing.
  *
  * opts: { threshold='10.00', currency='USDC', merchantId, catalog,
- *         velocityWindowMs=600000, dailyCap=null, now }
+ *         velocityWindowMs=600000, dailyCap=null, now, approvers=[], quorum=1 }
+ * approvers/quorum: distinct human approvers required to thaw (default
+ * 1-of-any-non-agent for demo; set both for multi-agent sub-caps).
  * velocityWindowMs: rolling split-payment window — released payments to
  * the same recipient+purpose inside it aggregate toward the threshold
  * (2x9.99 under a 10.00 threshold freezes the second slice). 0 disables.
@@ -107,6 +111,13 @@ export function createGate(opts = {}) {
       return { status: 200, ticketStatus: 'THAWED', threshold: gate.threshold, policyVersion: gate.policyVersion };
     },
 
+    /** Delegated sub-caps: parent grants child a narrower envelope. */
+    grantSubCap: (args) => gate.grantSubCap(args),
+    payAsChild: (args) => gate.payAsChild(args),
+    revokeSubCap: (args) => gate.revokeSubCap(args),
+    proposeSubCapRaise: (args) => gate.proposeSubCapRaise(args),
+    subCapStatus: (childId) => gate.subCapStatus(childId),
+
     /** Offline merchant-side verify against this gate's issuer key. */
     verifyReceipt(receipt, { expectedAction = null, expectedActionHash = null, seenNonces = new Set(), now } = {}) {
       return verifyReceiptRaw(receipt, {
@@ -133,6 +144,11 @@ export function createAgentClient(gate, { agentId } = {}) {
     execute: (itemId, receipt) => gate.purchase({ itemId, agent: agentId, receipt }),
     ticketStatus: (ticketId) => gate.ticketStatus(ticketId),
     proposePolicyChange: (newThreshold) => gate.proposePolicyChange({ agentId, newThreshold }),
+    /** Parent role: grant/revoke a child's narrower envelope. Granting
+     *  is not approving — the parent still cannot thaw child tickets. */
+    grantSubCap: (childId, envelope) => gate.grantSubCap({ parentId: agentId, childId, ...envelope }),
+    revokeSubCap: (childId) => gate.revokeSubCap({ byId: agentId, childId }),
+    subCapStatus: (childId) => gate.subCapStatus(childId),
     get policy() { return gate.policy; },
   };
 }
@@ -146,6 +162,30 @@ export function createOwnerClient(gate, { ownerId } = {}) {
     deny: (ticketId) => gate.thaw({ ticketId, approverId: ownerId, decision: 'deny' }),
     thawPolicyChange: (ticketId, opts = {}) => gate.thawPolicyChange({ ticketId, approverId: ownerId, ...opts }),
     denyPolicyChange: (ticketId) => gate.thawPolicyChange({ ticketId, approverId: ownerId, decision: 'deny' }),
+    revokeSubCap: (childId) => gate.revokeSubCap({ byId: ownerId, childId }),
+    subCapStatus: (childId) => gate.subCapStatus(childId),
+    ticketStatus: (ticketId) => gate.ticketStatus(ticketId),
+  };
+}
+
+/**
+ * Delegated child-agent client. Pays inside its sub-cap envelope;
+ * over-envelope freezes for human quorum (parent cannot approve).
+ * No thaw, no revoke, no unilateral grant/raise — grant attempts and
+ * raises only freeze tickets for quorum.
+ */
+export function createChildClient(gate, { childId, parentId } = {}) {
+  if (!childId) throw new Error('createChildClient: childId required');
+  return {
+    childId, parentId,
+    pay: ({ amount, recipient, purpose = '', receipt = null }) =>
+      gate.payAsChild({ childId, amount, recipient, purpose, receipt }),
+    execute: ({ amount, recipient, purpose = '', receipt }) =>
+      gate.payAsChild({ childId, amount, recipient, purpose, receipt }),
+    proposeRaise: (envelope) => gate.proposeSubCapRaise({ childId, ...envelope }),
+    grantSubCap: (grandchildId, envelope) =>
+      gate.grantSubCap({ parentId: childId, childId: grandchildId, ...envelope }),
+    subCapStatus: () => gate.subCapStatus(childId),
     ticketStatus: (ticketId) => gate.ticketStatus(ticketId),
   };
 }

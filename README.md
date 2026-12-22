@@ -34,12 +34,12 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | thaw-vault Anchor program | `thaw-vault/` | Live on devnet `BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g` (upgraded 22 Dec: onchain velocity aggregation + m-of-n quorum thaw + velocity params policy-ticket changeable under quorum, aggregates never reset), 33/33 main + 17/17 velocity + 31/31 quorum + 39/39 velocity-change devnet tests |
 | Thaw Receipt + verifier | `receipt/` | `thaw-receipt/1`, Ed25519 canonical JSON, open verifier CLI |
 | Merchant/x402-style gate + demo UI | `merchant/`, `ui/` | `npm run demo` → localhost:8787, 9/9 tests |
-| MCP server | `integrations/mcp/` | Drop-in adapter, 10 agent tools, **no approve tool by design**; separate owner approver CLI + vault setup CLI; devnet E2E 20/20 (`integrations/scripts/mcp-devnet-e2e.mjs`); server.json ready, npm publish pending |
+| MCP server | `integrations/mcp/` | Drop-in adapter, 16 agent tools, **no approve tool by design**; separate owner approver CLI + vault setup CLI; devnet E2E 20/20 + delegated sub-caps E2E 16/16 (`integrations/scripts/subcap-devnet-e2e.mjs`); server.json ready, npm publish pending |
 | Solana Agent Kit plugin | `integrations/sak-plugin/` | SAK v2 plugin shape, prepared locally, not yet upstream |
 | Shared devnet client | `integrations/thaw-client.mjs` | pay/propose/status/execute + receipt issuance |
 | 5-minute examples | `examples/` | merchant-verify + agent propose→poll→execute, runnable offline (demo-labelled) |
 | Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
-| SDK (`thaw-ticket` 0.1.0, npm-ready, unpublished) | `sdk/` | `createGate`/`createAgentClient` (no approve method)/`createOwnerClient`/`verifyReceipt`, types, merchant + agent quickstarts, tarball smoke-tested |
+| SDK (`thaw-ticket` 0.1.0, npm-ready, unpublished) | `sdk/` | `createGate`/`createAgentClient` (no approve method)/`createOwnerClient`/`createChildClient` (delegated sub-caps)/`verifyReceipt`, types, merchant + agent quickstarts, tarball smoke-tested |
 | Thaw Conformance suite | `conformance/` | 18 vectors / 5 levels other x402 stacks can run against their own implementation: portable merchant-verifiable receipt, hash-bound exact action, policy-change freeze, replay/expiry/self-approval rejection, split-payment velocity aggregation |
 | Attack lab | `landing/lab.html` + `landing/lab-logic.mjs` | 8 novel attacks beyond the benchmark (split-payment frozen at aggregate by rolling velocity window, slow-drip residual bounded by daily cap, unit swap, recipient lookalike, policy mid-flight, mutated-nonce replay, expiry race, quorum spoof, rounding) vs simulated in-browser gate; receipt export + offline verify; outcomes pinned in `tests/lab.test.mjs` |
 

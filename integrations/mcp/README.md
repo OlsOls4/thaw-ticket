@@ -12,13 +12,41 @@ Verified end-to-end against the live devnet program
 split rejection, freeze → 1/2 blocked → 2/2 thaw → execute + portable
 receipt → offline verify, velocity-change freeze/apply).
 
-## Agent tools (10)
+## Agent tools (16)
 
 `thaw_policy`, `thaw_pay` (pass `purpose` — it keys velocity
 aggregation), `thaw_propose_payment`, `thaw_propose_policy_change`,
 `thaw_propose_quorum_change`, `thaw_propose_velocity_change`,
 `thaw_ticket_status`, `thaw_execute`, `thaw_apply_policy_change`,
-`thaw_verify_receipt`. There is no approve/deny/owner tool.
+`thaw_verify_receipt`, plus delegated sub-caps: `thaw_grant_subcap`,
+`thaw_child_pay`, `thaw_child_execute`, `thaw_revoke_subcap`,
+`thaw_propose_subcap_raise`, `thaw_subcap_status`. There is no
+approve/deny/owner tool.
+
+## Delegated sub-caps (multi-agent teams)
+
+A parent agent grants a child agent a **narrower envelope** (per-tx /
+daily / velocity caps in base units, recipient+purpose scope, expiry —
+validated as a subset of the parent mandate). Child pays inside the
+envelope settle through the parent vault (the child never holds the
+parent key); anything over it freezes an onchain hash-bound ticket
+under the same human quorum. **The parent cannot approve a child's
+ticket** (owner CLI refuses the agent/parent key; the program rejects
+agent approval). Revocation blocks new child pays and holds in-flight
+tickets. A child cannot raise its own sub-cap or grant further
+delegation unilaterally — both freeze for human approval. Pin a child
+session with `THAW_ROLE=child THAW_CHILD_ID=<id>`; persist the registry
+with `THAW_SUBCAPS_FILE=<path>`.
+
+Verified on devnet 22 Dec 2026: `integrations/scripts/subcap-devnet-e2e.mjs`,
+16/16 (vault `HE9vF36b…`, child in-envelope pay onchain, velocity
+over-envelope freeze → parent approval refused → 2-of-3 quorum thaw →
+execute + receipt, self-raise freeze, revocation holds in-flight).
+
+**Honest limit:** the sub-cap registry is MCP-process-local (optional
+JSON state file), not onchain — an onchain child registry is sprint
+work. It is sound only while children reach the vault exclusively
+through this MCP server and never hold the parent agent key.
 
 ## 5-minute partner quickstart (devnet)
 
@@ -77,4 +105,5 @@ needs hardware/multisig approver keys and a real issuer). Lost approver
 keys can brick thawing. Receipt issuer is a single demo key. npm publish
 pending (`server.json` registry metadata ready; run from a clone today).
 Velocity aggregation is anchored-window, 4 slots, recipient+purpose
-rotation bounded by the daily cap. See `docs/SECURITY.md`.
+rotation bounded by the daily cap. Sub-cap registry is MCP-local, not
+onchain (see above). See `docs/SECURITY.md`.

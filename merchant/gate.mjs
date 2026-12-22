@@ -20,8 +20,7 @@ export const CATALOG = [
 ];
 
 export class MerchantGate {
-  constructor({ threshold = '10.00', currency = 'USDC', merchantId = 'demo-merchant',
-                velocityWindowMs = 600_000, dailyCap = null, now = null } = {}) {
+  constructor({ threshold = '10.00', currency = 'USDC', merchantId = 'demo-merchant', velocityWindowMs = 600_000, dailyCap = null, now = null, approvers = [], quorum = 1 } = {}) {
     this.threshold = threshold; this.currency = currency; this.merchantId = merchantId;
     // Rolling-window velocity aggregation (split-payment defence): released
     // payments to the same recipient+purpose inside the window aggregate
@@ -42,6 +41,9 @@ export class MerchantGate {
     this.releasedLog = [];          // [{at, amountBase}] all releases (daily cap)
     // NOTE: the velocity ledger is deliberately independent of policy
     // state — proposing/thawing a policy change never resets the window.
+    this.approvers = approvers;     // human approver ids (empty = any non-agent human, demo)
+    this.quorum = Math.max(1, quorum); // distinct human approvals to thaw
+    this.subcaps = new Map();       // childId -> delegated envelope (see below)
     this.audit = [];                // append-only demo audit log
     this.seq = 0; this.ticketSeq = 0;
   }
@@ -133,21 +135,234 @@ export class MerchantGate {
              triggeredRule, velocity: ticket.velocity, reason, expiresAt: ticket.expiresAt } };
   }
 
+  // ---- Delegated sub-caps (multi-agent teams) ---------------------------
+  // A parent agent grants a child agent a NARROWER envelope (per-tx /
+  // daily / velocity subset of the parent mandate, recipient+purpose
+  // scope, expiry). Child pays inside the envelope flow; anything over
+  // it freezes under the SAME human quorum. The parent can grant and
+  // revoke but can NEVER approve a child's ticket — only human
+  // approvers thaw. A child cannot grant further or raise its own
+  // sub-cap unilaterally: both freeze for quorum. Revocation blocks new
+  // child pays and holds in-flight frozen tickets (status REVOKED;
+  // thaw/execute rejected). SDK/MCP-level registry: settlement still
+  // runs through the parent vault/gate; an onchain child registry is
+  // sprint work (labelled, not claimed).
+  subCapView(g) {
+    if (!g) return null;
+    const nowMs = this.now();
+    return { childId: g.childId, parentId: g.parentId, perTxCap: g.perTxCap, dailyCap: g.dailyCap,
+      velocityThreshold: g.velocityThreshold, velocityWindowMs: g.velocityWindowMs,
+      recipients: g.recipients, purposes: g.purposes,
+      expiresAt: new Date(g.expiresAtMs).toISOString(),
+      revoked: g.revoked, expired: nowMs >= g.expiresAtMs,
+      spentToday: String(this.childDailySpentBase(g, nowMs) / 1_000_000),
+      currency: this.currency, registry: 'sdk/mcp-level (onchain child registry: sprint work)' };
+  }
+  childDailySpentBase(g, nowMs = this.now()) {
+    return g.spentByDay.get(new Date(nowMs).toISOString().slice(0, 10)) ?? 0;
+  }
+  childWindowAggregateBase(g, action, nowMs = this.now()) {
+    if (!g.velocityWindowMs) return 0;
+    const key = this.velocityKey(action);
+    const live = (g.velocity.get(key) ?? []).filter(e => nowMs - e.at < g.velocityWindowMs);
+    g.velocity.set(key, live);
+    return live.reduce((a, e) => a + e.amountBase, 0);
+  }
+  recordChildRelease(g, action, amountBase, nowMs = this.now()) {
+    const day = new Date(nowMs).toISOString().slice(0, 10);
+    g.spentByDay.set(day, (g.spentByDay.get(day) ?? 0) + amountBase);
+    const key = this.velocityKey(action);
+    const live = (g.velocity.get(key) ?? []).filter(e => !g.velocityWindowMs || nowMs - e.at < g.velocityWindowMs);
+    live.push({ at: nowMs, amountBase }); g.velocity.set(key, live);
+    this.recordRelease(action, amountBase, nowMs); // parent envelope also counts it
+  }
+  validateEnvelope({ perTxCap, dailyCap, velocityThreshold }) {
+    const perTx = MerchantGate.baseUnits(perTxCap), daily = MerchantGate.baseUnits(dailyCap);
+    const vel = MerchantGate.baseUnits(velocityThreshold ?? perTxCap);
+    const parentPerTx = MerchantGate.baseUnits(this.threshold);
+    const parentDaily = this.dailyCap === null ? parentPerTx * 10 : MerchantGate.baseUnits(this.dailyCap);
+    if (!(perTx > 0) || !(daily > 0) || !(vel > 0)) return 'sub-cap amounts must be positive';
+    if (perTx > parentPerTx) return `child perTxCap ${perTxCap} exceeds parent threshold ${this.threshold} — envelope must be narrower`;
+    if (daily > parentDaily) return `child dailyCap ${dailyCap} exceeds parent daily envelope — envelope must be narrower`;
+    if (vel > parentPerTx) return `child velocityThreshold exceeds parent threshold ${this.threshold} — envelope must be narrower`;
+    if (perTx > daily) return 'child perTxCap cannot exceed child dailyCap';
+    return null;
+  }
+  makeGrant({ parentId, childId, perTxCap, dailyCap, velocityThreshold = null, velocityWindowMs = null,
+              recipients = null, purposes = null, expiresInSeconds = 3600 }) {
+    const g = { childId, parentId, perTxCap: String(perTxCap), dailyCap: String(dailyCap),
+      velocityThreshold: String(velocityThreshold ?? perTxCap),
+      velocityWindowMs: velocityWindowMs ?? this.velocityWindowMs,
+      recipients, purposes, expiresAtMs: this.now() + expiresInSeconds * 1000,
+      revoked: false, spentByDay: new Map(), velocity: new Map() };
+    this.subcaps.set(childId, g);
+    this.log('SUBCAP_GRANTED', { parentId, childId, perTxCap: g.perTxCap, dailyCap: g.dailyCap });
+    return g;
+  }
+  freezeSubCapTicket(kind, { agentId, parentId, childId, payload, reason }) {
+    const nonce = this.ticketSeq++;
+    const expiry = Math.floor(this.now() / 1000) + 600;
+    const actionHash = purposeHash(JSON.stringify({ kind, nonce, agentId, childId, payload }));
+    const ticketId = 'sub_' + nonce + '_' + actionHash.slice(0, 8);
+    const t = { ticketId, kind, agent: { id: agentId }, parentId, childId, payload,
+      actionHash, status: 'FROZEN', approvals: [], quorumRequired: this.quorum,
+      createdAt: new Date(this.now()).toISOString(), expiresAt: new Date(expiry * 1000).toISOString() };
+    this.tickets.set(ticketId, t);
+    this.log('SUBCAP_TICKET_FROZEN', { ticketId, kind, agentId, childId });
+    return { status: 402, error: 'approval_required',
+      challenge: { ticketId, kind, actionHash, reason, expiresAt: t.expiresAt } };
+  }
+  /** Parent grants a child a narrower envelope. A child attempting to
+   *  grant further only freezes a ticket for human quorum. */
+  grantSubCap(args) {
+    const { parentId, childId } = args;
+    if (!parentId || !childId || parentId === childId) return { status: 400, error: 'parentId and distinct childId required' };
+    const existing = this.subcaps.get(childId);
+    if (existing && !existing.revoked && this.now() < existing.expiresAtMs)
+      return { status: 409, error: `child ${childId} already has an active sub-cap (revoke first)` };
+    if (this.subcaps.has(parentId) && !this.subcaps.get(parentId).revoked)
+      return this.freezeSubCapTicket('subcap_grant', { agentId: parentId,
+        parentId: this.subcaps.get(parentId).parentId, childId, payload: args,
+        reason: 'A child agent cannot grant further delegation unilaterally — frozen for human quorum thaw' });
+    const err = this.validateEnvelope(args);
+    if (err) return { status: 400, error: err };
+    const g = this.makeGrant(args);
+    return { status: 200, subcap: this.subCapView(g) };
+  }
+  subCapStatus(childId) {
+    const g = this.subcaps.get(childId);
+    return g ? { status: 200, subcap: this.subCapView(g) } : { status: 404, error: 'unknown child' };
+  }
+  /** Revoke by parent or human approver. Blocks new pays; in-flight
+   *  frozen child tickets are held (REVOKED) and cannot thaw/execute. */
+  revokeSubCap({ byId, childId }) {
+    const g = this.subcaps.get(childId);
+    if (!g) return { status: 404, error: 'unknown child' };
+    const isParent = byId === g.parentId;
+    const isHuman = this.approvers.length ? this.approvers.includes(byId) : byId !== childId && !isParent;
+    if (!isParent && !isHuman) return { status: 403, error: 'only the parent or a human approver can revoke a sub-cap' };
+    g.revoked = true;
+    let held = 0;
+    for (const t of this.tickets.values())
+      if (t.childId === childId && t.status === 'FROZEN') { t.status = 'REVOKED'; held++; }
+    this.log('SUBCAP_REVOKED', { byId, childId, heldTickets: held });
+    return { status: 200, subcap: this.subCapView(g), heldTickets: held };
+  }
+  /** Child proposing to raise its own sub-cap always freezes. */
+  proposeSubCapRaise({ childId, perTxCap, dailyCap, velocityThreshold = null }) {
+    const g = this.subcaps.get(childId);
+    if (!g) return { status: 404, error: 'unknown child' };
+    if (g.revoked) return { status: 403, error: 'sub-cap revoked' };
+    return this.freezeSubCapTicket('subcap_raise', { agentId: childId, parentId: g.parentId, childId,
+      payload: { perTxCap: String(perTxCap), dailyCap: String(dailyCap),
+                 velocityThreshold: velocityThreshold === null ? g.velocityThreshold : String(velocityThreshold) },
+      reason: 'A child agent cannot raise its own sub-cap — frozen for human quorum thaw; current envelope still applies' });
+  }
+  /** Child attempts a payment inside its delegated envelope. */
+  payAsChild({ childId, amount, recipient, purpose = '', receipt = null }) {
+    const g = this.subcaps.get(childId);
+    if (!g) return { status: 404, error: 'unknown child (no sub-cap granted)' };
+    const nowMs = this.now();
+    if (g.revoked) return { status: 403, error: 'sub-cap revoked — child payments blocked' };
+    if (nowMs >= g.expiresAtMs) return { status: 403, error: 'sub-cap expired — parent must re-grant' };
+    const recipientId = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(recipient) ? recipient : demoId('recipient:' + recipient);
+    const action = { type: 'payment', amount: String(amount), currency: this.currency,
+      recipient: recipientId, purpose, merchant: recipient, resource: `subcap:${childId}` };
+    const amountBase = MerchantGate.baseUnits(amount);
+    if (!(amountBase > 0)) return { status: 400, error: 'amount must be positive' };
+
+    if (receipt) {
+      const t = [...this.tickets.values()].find(x => x.childId === childId && x.actionHash === receipt.payload?.actionHash);
+      if (!t || t.status !== 'THAWED') return { status: 403, error: 'no thawed ticket for this receipt (revoked, denied, or never approved)' };
+      const v = verifyReceipt(receipt, { issuerPublicKeyPem: this.issuerPublicKeyPem, expectedAction: action, seenNonces: this.seenNonces });
+      if (!v.ok) return { status: 403, error: v.reason };
+      t.status = 'EXECUTED';
+      this.recordChildRelease(g, action, amountBase, nowMs);
+      this.log('SUBCAP_RELEASED_WITH_RECEIPT', { childId, ticketId: t.ticketId, amount: String(amount) });
+      return { status: 200, released: action.resource, receiptId: v.receiptId,
+        data: `DEMO DATA sub-cap payment ${amount} ${this.currency} to ${recipient} (simulated settlement, devnet/no real funds)` };
+    }
+
+    const scopeOk = (!g.recipients || g.recipients.includes(recipient) || g.recipients.includes(recipientId)) &&
+                    (!g.purposes || g.purposes.includes(purpose));
+    const childVelAgg = this.childWindowAggregateBase(g, action, nowMs);
+    const parentVelAgg = this.windowAggregateBase(action, nowMs);
+    const parentDailyExceeded = this.dailyCap !== null &&
+      this.dailySpentBase(nowMs) + amountBase > MerchantGate.baseUnits(this.dailyCap);
+    const rules = [];
+    if (!scopeOk) rules.push('subcap-scope');
+    if (amountBase > MerchantGate.baseUnits(g.perTxCap)) rules.push('subcap-per-tx');
+    if (this.childDailySpentBase(g, nowMs) + amountBase > MerchantGate.baseUnits(g.dailyCap)) rules.push('subcap-daily');
+    if (g.velocityWindowMs && childVelAgg + amountBase > MerchantGate.baseUnits(g.velocityThreshold)) rules.push('subcap-velocity');
+    if (amountBase > MerchantGate.baseUnits(this.threshold)) rules.push('amount>threshold');
+    if (this.velocityWindowMs && parentVelAgg + amountBase > MerchantGate.baseUnits(this.threshold)) rules.push('velocity-aggregate>threshold');
+    if (parentDailyExceeded) rules.push('daily-cap');
+
+    if (!rules.length) {
+      this.recordChildRelease(g, action, amountBase, nowMs);
+      this.log('SUBCAP_AUTO_APPROVED_IN_ENVELOPE', { childId, amount: String(amount), recipient, purpose });
+      return { status: 200, released: action.resource, autoApproved: true,
+        data: `DEMO DATA sub-cap payment ${amount} ${this.currency} to ${recipient} (in-envelope, simulated)` };
+    }
+    const nonce = this.ticketSeq++;
+    const expiry = Math.floor(nowMs / 1000) + 600;
+    const onchain = { vault: DEMO_VAULT, nonce: String(nonce), mint: DEMO_MINT,
+      amountBaseUnits: String(amountBase), purposeHash: purposeHash(purpose), expiry,
+      policyVersion: String(this.policyVersionNum), ticket: null,
+      cluster: 'demo-offline (labelled demo identifiers, not onchain)' };
+    const hash = paymentActionHash({ ...onchain, recipient: recipientId });
+    const ticketId = 'tkt_' + nonce + '_' + hash.slice(0, 8);
+    const ticket = { ticketId, kind: 'subcap_payment', action, actionHash: hash, onchain,
+      agent: { id: childId }, childId, parentId: g.parentId, status: 'FROZEN',
+      triggeredRule: rules[0], rules, approvals: [], quorumRequired: this.quorum,
+      createdAt: new Date(nowMs).toISOString(), expiresAt: new Date(expiry * 1000).toISOString() };
+    this.tickets.set(ticketId, ticket);
+    this.log('SUBCAP_FROZEN_OVER_ENVELOPE', { ticketId, childId, amount: String(amount), rules });
+    return { status: 402, error: 'approval_required', challenge: { ticketId, action, actionHash: hash,
+      onchain, triggeredRule: rules[0], rules, expiresAt: ticket.expiresAt,
+      reason: `Child payment exceeds delegated envelope (${rules.join(', ')}) — frozen for human quorum thaw; parent agent cannot approve it` } };
+  }
+
   /** Human thaws (or denies) the exact frozen ticket. Issues the receipt. */
   thaw({ ticketId, approverId, decision = 'approve', ttlSeconds = 600 }) {
     const t = this.tickets.get(ticketId);
     if (!t) return { status: 404, error: 'unknown ticket' };
     if (t.status !== 'FROZEN') return { status: 409, error: `ticket already ${t.status}` };
+    if (this.now() > Date.parse(t.expiresAt)) { t.status = 'EXPIRED'; return { status: 409, error: 'ticket expired' }; }
     if (approverId === t.agent.id) { this.log('SELF_APPROVAL_BLOCKED', { ticketId }); return { status: 403, error: 'agent cannot approve its own action' }; }
+    if (t.parentId && approverId === t.parentId) { this.log('PARENT_APPROVAL_BLOCKED', { ticketId }); return { status: 403, error: 'parent agent cannot approve a child ticket — human approvers only' }; }
+    if (this.approvers.length && !this.approvers.includes(approverId)) return { status: 403, error: 'not a human approver for this gate' };
     if (decision === 'deny') { t.status = 'DENIED'; this.log('DENIED', { ticketId, approverId }); return { status: 200, ticketStatus: 'DENIED' }; }
+    t.approvals = t.approvals ?? [];
+    if (t.approvals.some(a => a.approverId === approverId)) return { status: 403, error: 'duplicate approver — quorum needs distinct humans' };
+    t.approvals.push({ approverId, approvedAt: new Date(this.now()).toISOString() });
+    const quorumRequired = t.quorumRequired ?? this.quorum;
+    if (t.approvals.length < quorumRequired) {
+      this.log('THAW_APPROVAL_RECORDED', { ticketId, approverId, approvals: t.approvals.length, quorumRequired });
+      return { status: 200, ticketStatus: 'FROZEN', approvals: t.approvals.length, quorumRequired, receipt: null };
+    }
+    // Sub-cap grant/raise tickets apply the envelope change at quorum;
+    // no payment receipt is issued for them.
+    if (t.kind === 'subcap_grant' || t.kind === 'subcap_raise') {
+      const env = t.kind === 'subcap_grant' ? t.payload
+        : { ...this.subcaps.get(t.childId), ...t.payload };
+      const err = this.validateEnvelope(env);
+      if (err) { t.status = 'DENIED'; return { status: 403, error: `envelope exceeds parent mandate: ${err}` }; }
+      if (t.kind === 'subcap_grant') this.makeGrant(t.payload);
+      else { const g = this.subcaps.get(t.childId);
+        g.perTxCap = t.payload.perTxCap; g.dailyCap = t.payload.dailyCap; g.velocityThreshold = t.payload.velocityThreshold; }
+      t.status = 'THAWED';
+      this.log('SUBCAP_CHANGE_THAWED', { ticketId, kind: t.kind, childId: t.childId });
+      return { status: 200, ticketStatus: 'THAWED', subcap: this.subCapView(this.subcaps.get(t.childId)) };
+    }
     t.status = 'THAWED';
     const receipt = issueReceipt({
       action: t.action, agent: t.agent,
-      mandate: { id: 'mandate-demo-1', owner: approverId, description: 'Coding agent may buy APIs/compute; over-threshold needs human thaw' },
+      mandate: { id: 'mandate-demo-1', owner: approverId, description: t.childId ? `Delegated sub-cap: child ${t.childId} under parent ${t.parentId}; over-envelope needs human quorum thaw (parent cannot approve)` : 'Coding agent may buy APIs/compute; over-threshold needs human thaw' },
       policy: { version: this.policyVersion, threshold: this.threshold, currency: this.currency,
                 triggeredRule: t.triggeredRule ?? 'amount>threshold', velocityWindowMs: this.velocityWindowMs },
-      approvals: [{ approverId, approvedAt: new Date().toISOString() }],
-      quorum: { required: 1, of: 1 },
+      approvals: t.approvals,
+      quorum: { required: quorumRequired, of: this.approvers.length || quorumRequired },
       executionTx: null, // offline demo: no settlement; devnet mode sets the real tx
       ttlSeconds,
       onchain: t.onchain,

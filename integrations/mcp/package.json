@@ -1,7 +1,7 @@
 {
   "name": "thaw-ticket-mcp",
-  "version": "0.2.0",
-  "description": "MCP server: agents spend in-cap on Solana devnet; over-cap/velocity/policy changes freeze for human quorum thaw. No approve tool by design.",
+  "version": "0.3.0",
+  "description": "MCP server: agents spend in-cap on Solana devnet; over-cap/velocity/policy changes and over-envelope child sub-cap payments freeze for human quorum thaw. No approve tool by design.",
   "type": "module",
   "mcpName": "io.github.OlsOls4/thaw-ticket-mcp",
   "bin": {

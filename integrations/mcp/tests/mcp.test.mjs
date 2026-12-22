@@ -24,9 +24,11 @@ test('MCP protocol: initialize, tools/list has no approve tool', async () => {
   ]);
   assert.equal(init.result.serverInfo.name, 'thaw-ticket-mcp');
   const names = list.result.tools.map((t) => t.name);
-  assert.deepEqual(names.sort(), ['thaw_apply_policy_change', 'thaw_execute', 'thaw_pay', 'thaw_policy',
-    'thaw_propose_payment', 'thaw_propose_policy_change', 'thaw_propose_quorum_change',
-    'thaw_propose_velocity_change', 'thaw_ticket_status', 'thaw_verify_receipt']);
+  assert.deepEqual(names.sort(), ['thaw_apply_policy_change', 'thaw_child_execute', 'thaw_child_pay',
+    'thaw_execute', 'thaw_grant_subcap', 'thaw_pay', 'thaw_policy', 'thaw_propose_payment',
+    'thaw_propose_policy_change', 'thaw_propose_quorum_change', 'thaw_propose_subcap_raise',
+    'thaw_propose_velocity_change', 'thaw_revoke_subcap', 'thaw_subcap_status',
+    'thaw_ticket_status', 'thaw_verify_receipt']);
   assert.ok(!names.some((n) => /approve|deny|owner/.test(n)), 'no self-approval tool');
 });
 
@@ -76,4 +78,52 @@ test('demo backend: velocity aggregate freezes split slices; policy change freez
   assert.equal(q.kind, 'quorum_change'); assert.equal(q.status, 'frozen');
   const v = await b.proposeVelocityChange({ windowSecs: 0, threshold: '0' });
   assert.equal(v.kind, 'velocity_change'); assert.equal(v.status, 'frozen');
+});
+
+import { SubCapBackend } from '../src/subcaps.mjs';
+
+test('MCP subcap demo flow: grant, in-envelope pay, over-envelope freeze, revoke blocks', async () => {
+  const res = await rpcSession([
+    call(1, 'thaw_grant_subcap', { childId: 'child', perTxCap: '2000000', dailyCap: '5000000',
+      velocityThreshold: '3000000', recipients: ['demo-merchant'], purposes: ['data'] }),
+    call(2, 'thaw_child_pay', { childId: 'child', amount: '1.5', recipient: 'demo-merchant', purpose: 'data' }),
+    call(3, 'thaw_child_pay', { childId: 'child', amount: '2', recipient: 'demo-merchant', purpose: 'data' }),
+    call(4, 'thaw_subcap_status', { childId: 'child' }),
+    call(5, 'thaw_revoke_subcap', { childId: 'child' }),
+    call(6, 'thaw_child_pay', { childId: 'child', amount: '0.5', recipient: 'demo-merchant', purpose: 'data' }),
+  ]);
+  const byId = Object.fromEntries(res.map((r) => [r.id, r.result]));
+  assert.equal(byId[1].structuredContent.status, 'granted');
+  assert.equal(byId[2].structuredContent.status, 'executed');
+  assert.equal(byId[3].structuredContent.status, 'frozen'); // velocity aggregate 1.5+2 > 3
+  assert.ok(byId[3].structuredContent.rules.includes('subcap-velocity'));
+  assert.equal(byId[4].structuredContent.subcap.spentToday, '1500000');
+  assert.equal(byId[5].structuredContent.status, 'revoked');
+  assert.equal(byId[6].isError, true); assert.match(byId[6].content[0].text, /SubCapRevoked/);
+});
+
+test('subcap registry: parent cannot approve, child raise freezes, human quorum applies, expiry', async () => {
+  const demo = new DemoBackend(); // approvers ['owner'], quorum 1, perTx 10 daily 20 vel 10
+  const b = new SubCapBackend(demo, { parentId: 'parent' });
+  await assert.rejects(() => b.grantSubCap({ childId: 'c', perTxCap: '20000000', dailyCap: '5000000' }), /narrower/);
+  await b.grantSubCap({ childId: 'child', perTxCap: '2000000', dailyCap: '5000000', velocityThreshold: '3000000',
+    recipients: ['demo-merchant'], purposes: ['data'], expiresInSeconds: 3600 });
+  const frozen = await b.payAsChild({ childId: 'child', amount: '4000000', recipient: 'demo-merchant', purpose: 'data' });
+  assert.equal(frozen.status, 'frozen');
+  await assert.rejects(() => b.executeAsChild({ childId: 'child', nonce: frozen.nonce, recipient: 'demo-merchant' }), /not thawed/);
+  demo.ownerThaw(frozen.nonce, frozen.actionHash); // human, outside agent session
+  const exec = await b.executeAsChild({ childId: 'child', nonce: frozen.nonce, recipient: 'demo-merchant', purpose: 'data' });
+  assert.equal(exec.status, 'executed');
+  const raise = await b.proposeSubCapRaise({ childId: 'child', perTxCap: '4000000', dailyCap: '9000000' });
+  assert.equal(raise.status, 'frozen');
+  assert.equal(b.subCapStatus('child').subcap.perTxCap, '2000000');
+  await assert.rejects(() => b.humanThawSubCapTicket(raise.ticketId, 'parent'), /cannot approve/);
+  await assert.rejects(() => b.humanThawSubCapTicket(raise.ticketId, 'child'), /cannot approve/);
+  const applied = await b.humanThawSubCapTicket(raise.ticketId, 'owner');
+  assert.equal(applied.subcap.perTxCap, '4000000');
+  const deeper = await b.grantSubCap({ actorId: 'child', childId: 'grandchild', perTxCap: '1000000', dailyCap: '2000000' });
+  assert.equal(deeper.status, 'frozen');
+  assert.equal(b.subCapStatus('grandchild').status, 'not_found');
+  b.revokeSubCap({ childId: 'child' });
+  await assert.rejects(() => b.payAsChild({ childId: 'child', amount: '500000', recipient: 'demo-merchant', purpose: 'data' }), /SubCapRevoked/);
 });

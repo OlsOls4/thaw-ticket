@@ -22,6 +22,10 @@ export interface GateOptions {
   dailyCap?: string | null;
   /** Injectable clock (ms epoch) for tests. */
   now?: () => number;
+  /** Human approver ids; when set, only they can thaw. */
+  approvers?: string[];
+  /** Distinct human approvals required to thaw (default 1). */
+  quorum?: number;
 }
 
 export interface Action {
@@ -32,7 +36,8 @@ export interface Action {
 export interface Challenge {
   ticketId: string; action?: Action; actionHash: string;
   reason: string; expiresAt: string; newThreshold?: string;
-  triggeredRule?: 'amount>threshold' | 'velocity-aggregate>threshold' | 'daily-cap';
+  triggeredRule?: string;
+  rules?: string[];
   velocity?: { windowMs: number; aggregateBeforeBase: number; aggregateAfterBase: number };
   onchain?: Record<string, unknown>;
 }
@@ -72,6 +77,21 @@ export type VerifyResult =
   | { ok: true; receiptId: string; actionHash: string; actionHashAlg: string }
   | { ok: false; reason: string };
 
+export interface SubCapEnvelope {
+  perTxCap: string; dailyCap: string; velocityThreshold?: string;
+  velocityWindowMs?: number; recipients?: string[] | null;
+  purposes?: string[] | null; expiresInSeconds?: number;
+}
+export interface SubCapView extends Required<Omit<SubCapEnvelope, 'velocityWindowMs' | 'expiresInSeconds'>> {
+  childId: string; parentId: string; velocityWindowMs: number;
+  expiresAt: string; revoked: boolean; expired: boolean; spentToday: string;
+  currency: string; registry: string;
+}
+export type SubCapResult =
+  | { status: 200; subcap: SubCapView; heldTickets?: number }
+  | { status: 402; error: 'approval_required'; challenge: Challenge }
+  | { status: 400 | 403 | 404 | 409; error: string };
+
 export interface Gate {
   gate: unknown;
   issuerPublicKeyPem: string;
@@ -84,6 +104,11 @@ export interface Gate {
     { status: 402; error: 'approval_required'; challenge: Challenge };
   thawPolicyChange(args: { ticketId: string; approverId: string; decision?: 'approve' | 'deny' }):
     { status: 200; ticketStatus: string; threshold?: string; policyVersion?: string } | { status: 403 | 404 | 409; error: string };
+  grantSubCap(args: { parentId: string; childId: string } & SubCapEnvelope): SubCapResult;
+  payAsChild(args: { childId: string; amount: string; recipient: string; purpose?: string; receipt?: Receipt | null }): PurchaseResult;
+  revokeSubCap(args: { byId: string; childId: string }): SubCapResult;
+  proposeSubCapRaise(args: { childId: string; perTxCap: string; dailyCap: string; velocityThreshold?: string }): SubCapResult;
+  subCapStatus(childId: string): SubCapResult;
   verifyReceipt(receipt: Receipt, opts?: Omit<VerifyOptions, 'issuerPublicKeyPem'>): VerifyResult;
 }
 
@@ -97,6 +122,9 @@ export interface AgentClient {
   execute(itemId: string, receipt: Receipt): PurchaseResult;
   ticketStatus(ticketId: string): ReturnType<Gate['ticketStatus']>;
   proposePolicyChange(newThreshold: string): ReturnType<Gate['proposePolicyChange']>;
+  grantSubCap(childId: string, envelope: SubCapEnvelope): SubCapResult;
+  revokeSubCap(childId: string): SubCapResult;
+  subCapStatus(childId: string): SubCapResult;
   readonly policy: Gate['policy'];
 }
 export function createAgentClient(gate: Gate, opts: { agentId: string }): AgentClient;
@@ -108,9 +136,23 @@ export interface OwnerClient {
   deny(ticketId: string): ThawResult;
   thawPolicyChange(ticketId: string, opts?: { decision?: 'approve' | 'deny' }): ReturnType<Gate['thawPolicyChange']>;
   denyPolicyChange(ticketId: string): ReturnType<Gate['thawPolicyChange']>;
+  revokeSubCap(childId: string): SubCapResult;
+  subCapStatus(childId: string): SubCapResult;
   ticketStatus(ticketId: string): ReturnType<Gate['ticketStatus']>;
 }
 export function createOwnerClient(gate: Gate, opts: { ownerId: string }): OwnerClient;
+
+/** Delegated child: pays in-envelope, raises/grants only freeze. No thaw/revoke. */
+export interface ChildClient {
+  childId: string; parentId?: string;
+  pay(args: { amount: string; recipient: string; purpose?: string; receipt?: Receipt | null }): PurchaseResult;
+  execute(args: { amount: string; recipient: string; purpose?: string; receipt: Receipt }): PurchaseResult;
+  proposeRaise(envelope: { perTxCap: string; dailyCap: string; velocityThreshold?: string }): SubCapResult;
+  grantSubCap(grandchildId: string, envelope: SubCapEnvelope): SubCapResult;
+  subCapStatus(): SubCapResult;
+  ticketStatus(ticketId: string): ReturnType<Gate['ticketStatus']>;
+}
+export function createChildClient(gate: Gate, opts: { childId: string; parentId?: string }): ChildClient;
 
 export function verifyReceipt(receipt: Receipt, opts: VerifyOptions): VerifyResult;
 export function generateApproverKey(): { publicKeyPem: string; privateKeyPem: string };
@@ -127,5 +169,9 @@ export function policyActionHash(args: {
 export class MerchantGate {
   constructor(opts?: GateOptions);
   purchase(args: { itemId: string; agent: { id: string }; receipt?: Receipt | null }): PurchaseResult;
+  grantSubCap(args: { parentId: string; childId: string } & SubCapEnvelope): SubCapResult;
+  payAsChild(args: { childId: string; amount: string; recipient: string; purpose?: string; receipt?: Receipt | null }): PurchaseResult;
+  revokeSubCap(args: { byId: string; childId: string }): SubCapResult;
+  proposeSubCapRaise(args: { childId: string; perTxCap: string; dailyCap: string; velocityThreshold?: string }): SubCapResult;
   thaw(args: { ticketId: string; approverId: string; decision?: string; ttlSeconds?: number }): ThawResult;
 }

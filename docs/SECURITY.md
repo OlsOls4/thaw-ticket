@@ -167,3 +167,22 @@ receipt verifier), owner-wallet-bound issuance, hardware-wallet approver flow,
 upgrade-authority multisig/timelock + verified build, capped pilot
 design with pause runbook, and explicit owner approval. Full list:
 [AUDIT_READINESS.md](AUDIT_READINESS.md).
+
+## Delegated sub-caps (multi-agent teams, 22 Dec 2026)
+
+Parent agents can grant child agents a narrower envelope (per-tx/daily/
+velocity subset of the parent mandate, recipient+purpose scope, expiry)
+in the SDK gate and MCP adapter. Over-envelope child payments freeze
+under the same human quorum; **the parent cannot approve a child's
+ticket** (SDK rejects parent approver id; onchain owner CLI/program
+reject the agent/parent key). Revocation blocks new child pays and
+holds in-flight tickets; child self-raise and further delegation freeze
+for human approval. Verified: `tests/subcaps.test.mjs` (SDK) and devnet
+E2E `integrations/scripts/subcap-devnet-e2e.mjs` 16/16 (vault
+`HE9vF36b…`).
+
+Honest limits: the sub-cap registry is SDK/MCP-process-local (optional
+JSON state file), **not onchain** — an onchain child registry is sprint
+work. Sound only while children reach the vault exclusively through the
+gate/MCP server and never hold the parent agent key. A compromised
+parent key remains bounded by the parent mandate/daily cap, not zero.

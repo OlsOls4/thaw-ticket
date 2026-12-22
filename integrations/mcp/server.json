@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.OlsOls4/thaw-ticket-mcp",
   "title": "Thaw Ticket \u2014 human-approved agent payments (Solana devnet)",
-  "description": "Agents spend in-cap; over-cap, velocity and policy changes freeze until humans thaw that exact ticket (quorum).",
-  "version": "0.2.0",
+  "description": "Agents spend in-cap; over-cap, velocity, policy and child sub-cap over-envelope payments freeze until humans thaw that exact ticket (quorum).",
+  "version": "0.3.0",
   "repository": {
     "url": "https://github.com/OlsOls4/thaw-ticket",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "npm",
       "identifier": "thaw-ticket-mcp",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },
@@ -50,6 +50,21 @@
         {
           "name": "THAW_DEMO",
           "description": "Set 1 for labelled in-memory demo backend (not onchain)",
+          "isRequired": false
+        },
+        {
+          "name": "THAW_ROLE",
+          "description": "parent (default) or child \u2014 child pins session to THAW_CHILD_ID",
+          "isRequired": false
+        },
+        {
+          "name": "THAW_CHILD_ID",
+          "description": "Child agent id when THAW_ROLE=child",
+          "isRequired": false
+        },
+        {
+          "name": "THAW_SUBCAPS_FILE",
+          "description": "Optional JSON state file for the MCP-local sub-cap registry",
           "isRequired": false
         }
       ]
