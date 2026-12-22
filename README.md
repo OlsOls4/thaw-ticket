@@ -27,6 +27,7 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | MCP server | `integrations/mcp/` | 6 agent tools, **no approve tool by design**; server.json ready |
 | Solana Agent Kit plugin | `integrations/sak-plugin/` | SAK v2 plugin shape, prepared locally, not yet upstream |
 | Shared devnet client | `integrations/thaw-client.mjs` | pay/propose/status/execute + receipt issuance |
+| 5-minute examples | `examples/` | merchant-verify + agent propose→poll→execute, runnable offline (demo-labelled) |
 | Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
 
 Devnet proof: execute tx
@@ -36,7 +37,9 @@ with the signed receipt in `integrations/devnet-receipt.json`
 
 ## Quickstart (devnet/demo, zero cost)
 ```bash
-npm test                                   # receipt + merchant gate (9 tests)
+npm test                                   # receipt + merchant gate + examples
+node examples/merchant-verify.mjs          # 5-min seller integration (demo)
+node examples/agent-flow.mjs               # 5-min agent integration (demo backend)
 npm run demo                               # real-UI demo, DEVNET banner
 cd integrations && npm test                # client + MCP + SAK plugin tests
 THAW_DEMO=1 node integrations/mcp/src/server.mjs   # MCP demo backend (labelled)
