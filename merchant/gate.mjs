@@ -76,7 +76,7 @@ export class MerchantGate {
   }
 
   /** Human thaws (or denies) the exact frozen ticket. Issues the receipt. */
-  thaw({ ticketId, approverId, decision = 'approve' }) {
+  thaw({ ticketId, approverId, decision = 'approve', ttlSeconds = 600 }) {
     const t = this.tickets.get(ticketId);
     if (!t) return { status: 404, error: 'unknown ticket' };
     if (t.status !== 'FROZEN') return { status: 409, error: `ticket already ${t.status}` };
@@ -90,6 +90,7 @@ export class MerchantGate {
       approvals: [{ approverId, approvedAt: new Date().toISOString() }],
       quorum: { required: 1, of: 1 },
       executionTx: null, // offline demo: no settlement; devnet mode sets the real tx
+      ttlSeconds,
       onchain: t.onchain,
       issuerPrivateKeyPem: this.issuerPrivateKeyPem, issuerId: 'thaw-demo-burner (DEVNET DEMO KEY)',
     });

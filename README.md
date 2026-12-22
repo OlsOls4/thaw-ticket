@@ -37,6 +37,7 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | Shared devnet client | `integrations/thaw-client.mjs` | pay/propose/status/execute + receipt issuance |
 | 5-minute examples | `examples/` | merchant-verify + agent propose→poll→execute, runnable offline (demo-labelled) |
 | Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
+| Thaw Conformance suite | `conformance/` | 16 vectors / 4 levels other x402 stacks can run against their own implementation: portable merchant-verifiable receipt, hash-bound exact action, policy-change freeze, replay/expiry/self-approval rejection |
 
 Devnet proof: execute tx
 [`24nMgvJb…dbNQhE`](https://explorer.solana.com/tx/24nMgvJbzapEpJKMwj4VbrK5ibwLRUBkJRgvPQidLYvQSijZQvNrY9u88J5aEto358LVrmY3RDKm7uotezdbNQhE?cluster=devnet)
@@ -48,6 +49,7 @@ with the signed receipt in `integrations/devnet-receipt.json`
 npm test                                   # receipt + merchant gate + examples
 node examples/merchant-verify.mjs          # 5-min seller integration (demo)
 node examples/agent-flow.mjs               # 5-min agent integration (demo backend)
+node conformance/run.mjs --adapter reference  # conformance suite vs our gate (16/16)
 npm run demo                               # real-UI demo, DEVNET banner
 cd integrations && npm test                # client + MCP + SAK plugin tests
 THAW_DEMO=1 node integrations/mcp/src/server.mjs   # MCP demo backend (labelled)
@@ -81,6 +83,21 @@ Devnet: [benchmark/devnet-results.md](benchmark/devnet-results.md) — run
 token (no real funds); rejections sent with skipPreflight so they are onchain.
 The one BOUNDED result is stated plainly: a leaked agent key can still spend
 up to the daily cap to allowlisted recipients until the owner pauses/rotates.
+
+## Conformance: run it against your stack
+
+Approval is crowded; binding is not. The
+[Thaw Conformance suite](conformance/CONFORMANCE.md) is 16 runnable vectors
+in 4 levels — **L1** portable receipt verifiable offline by the merchant,
+**L2** approval bound to the exact amount/recipient/purpose (an approval
+*flag* fails swap), **L3** policy-change freeze (the agent cannot raise its
+own limit), **L4** replay/expiry/self-approval rejection. Write a small
+adapter against your x402/agent-payment stack, run
+`node conformance/run.mjs --adapter ./your-adapter.mjs --json report.json`,
+and **publish your report** — passing or failing, we'll link it here.
+Interface behaviour only; no named third-party product is scored, and a pass
+is not an audit. Two deliberately broken adapters ship with the suite to
+prove it discriminates: unbound-flag fails L2+L4, no-policy-freeze fails L3.
 
 ## Licence
 MIT — see [LICENSE](LICENSE).

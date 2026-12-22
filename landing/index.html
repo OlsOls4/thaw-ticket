@@ -64,6 +64,20 @@ published and re-runnable. <a href="https://github.com/OlsOls4/thaw-ticket/blob/
  <div class="card"><b>Merchants selling to agents</b><p>Verify a Thaw Receipt before releasing goods or credits. Proof the spend was authorised, not just signed.</p></div>
 </div>
 
+<h2>Run the conformance suite against your stack</h2>
+<p class="sub" style="font-size:16px">Approval is crowded; binding is not. <b>Thaw Conformance</b> is
+16 runnable vectors in 4 levels: portable receipt a merchant verifies offline,
+approval bound to the exact amount/recipient/purpose, policy-change freeze
+(the agent can't raise its own limit), and replay/expiry/self-approval
+rejection. Write a small adapter against your x402/agent-payment stack,
+<b>run it, and publish your report</b> — passing or failing.</p>
+<p class="fine"><a href="https://github.com/OlsOls4/thaw-ticket/blob/main/conformance/CONFORMANCE.md">Conformance spec + adapter interface</a> ·
+<code>node conformance/run.mjs --adapter ./your-adapter.mjs --json report.json</code><br>
+Interface behaviour only; no named third-party product is scored, and a pass
+is not an audit. Two deliberately broken adapters ship with the suite to prove
+it discriminates (unbound approval flag fails swap/replay; no policy freeze
+fails self-raise).</p>
+
 <h2>Join the design-partner list</h2>
 <p class="sub" style="font-size:16px">Devnet pilot first. Mainnet only after audit.
 Tell us what your agent buys and we'll invite the highest-spend builders first —
