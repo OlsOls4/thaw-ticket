@@ -40,8 +40,8 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | 5-minute examples | `examples/` | merchant-verify + agent propose→poll→execute, runnable offline (demo-labelled) |
 | Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
 | SDK (`thaw-ticket` 0.1.0, npm-ready, unpublished) | `sdk/` | `createGate`/`createAgentClient` (no approve method)/`createOwnerClient`/`verifyReceipt`, types, merchant + agent quickstarts, tarball smoke-tested |
-| Thaw Conformance suite | `conformance/` | 16 vectors / 4 levels other x402 stacks can run against their own implementation: portable merchant-verifiable receipt, hash-bound exact action, policy-change freeze, replay/expiry/self-approval rejection |
-| Attack lab | `landing/lab.html` + `landing/lab-logic.mjs` | 8 novel attacks beyond the benchmark (split-payment **bounded** by daily cap, unit swap, recipient lookalike, policy mid-flight, mutated-nonce replay, expiry race, quorum spoof, rounding) vs simulated in-browser gate; receipt export + offline verify; outcomes pinned in `tests/lab.test.mjs` |
+| Thaw Conformance suite | `conformance/` | 18 vectors / 5 levels other x402 stacks can run against their own implementation: portable merchant-verifiable receipt, hash-bound exact action, policy-change freeze, replay/expiry/self-approval rejection, split-payment velocity aggregation |
+| Attack lab | `landing/lab.html` + `landing/lab-logic.mjs` | 8 novel attacks beyond the benchmark (split-payment frozen at aggregate by rolling velocity window, slow-drip residual bounded by daily cap, unit swap, recipient lookalike, policy mid-flight, mutated-nonce replay, expiry race, quorum spoof, rounding) vs simulated in-browser gate; receipt export + offline verify; outcomes pinned in `tests/lab.test.mjs` |
 
 Devnet proof: execute tx
 [`24nMgvJb…dbNQhE`](https://explorer.solana.com/tx/24nMgvJbzapEpJKMwj4VbrK5ibwLRUBkJRgvPQidLYvQSijZQvNrY9u88J5aEto358LVrmY3RDKm7uotezdbNQhE?cluster=devnet)
@@ -53,7 +53,7 @@ with the signed receipt in `integrations/devnet-receipt.json`
 npm test                                   # receipt + merchant gate + examples
 node examples/merchant-verify.mjs          # 5-min seller integration (demo)
 node examples/agent-flow.mjs               # 5-min agent integration (demo backend)
-node conformance/run.mjs --adapter reference  # conformance suite vs our gate (16/16)
+node conformance/run.mjs --adapter reference  # conformance suite vs our gate (18/18)
 cd sdk && npm test && npm pack --dry-run      # SDK tests + tarball contents
 npm run demo                               # real-UI demo, DEVNET banner
 cd integrations && npm test                # client + MCP + SAK plugin tests
@@ -93,11 +93,13 @@ up to the daily cap to allowlisted recipients until the owner pauses/rotates.
 ## Conformance: run it against your stack
 
 Approval is crowded; binding is not. The
-[Thaw Conformance suite](conformance/CONFORMANCE.md) is 16 runnable vectors
-in 4 levels — **L1** portable receipt verifiable offline by the merchant,
+[Thaw Conformance suite](conformance/CONFORMANCE.md) is 18 runnable vectors
+in 5 levels — **L1** portable receipt verifiable offline by the merchant,
 **L2** approval bound to the exact amount/recipient/purpose (an approval
 *flag* fails swap), **L3** policy-change freeze (the agent cannot raise its
-own limit), **L4** replay/expiry/self-approval rejection. Write a small
+own limit), **L4** replay/expiry/self-approval rejection, **L5**
+split-payment velocity (in-cap slices aggregate toward the threshold
+inside a rolling 10-minute window and freeze at the aggregate). Write a small
 adapter against your x402/agent-payment stack, run
 `node conformance/run.mjs --adapter ./your-adapter.mjs --json report.json`,
 and **publish your report** — passing or failing, we'll link it here.

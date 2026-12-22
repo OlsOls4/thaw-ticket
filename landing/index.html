@@ -66,10 +66,10 @@ published and re-runnable. <a href="https://github.com/OlsOls4/thaw-ticket/blob/
 
 <h2>Run the conformance suite against your stack</h2>
 <p class="sub" style="font-size:16px">Approval is crowded; binding is not. <b>Thaw Conformance</b> is
-16 runnable vectors in 4 levels: portable receipt a merchant verifies offline,
+18 runnable vectors in 5 levels: portable receipt a merchant verifies offline,
 approval bound to the exact amount/recipient/purpose, policy-change freeze
-(the agent can't raise its own limit), and replay/expiry/self-approval
-rejection. Write a small adapter against your x402/agent-payment stack,
+(the agent can't raise its own limit), replay/expiry/self-approval
+rejection, and split-payment velocity aggregation. Write a small adapter against your x402/agent-payment stack,
 <b>run it, and publish your report</b> — passing or failing.</p>
 <p class="fine"><a href="https://github.com/OlsOls4/thaw-ticket/blob/main/conformance/CONFORMANCE.md">Conformance spec + adapter interface</a> ·
 <code>node conformance/run.mjs --adapter ./your-adapter.mjs --json report.json</code><br>
@@ -82,8 +82,9 @@ fails self-raise).</p>
 <p class="sub" style="font-size:16px">Eight attacks beyond the benchmark cases —
 split payments, unit swaps, recipient lookalikes, policy-change mid-flight,
 replay with a mutated nonce, expiry races, quorum spoofing, rounding — run live
-against the gate logic in your browser. <b>One is bounded, not blocked, and we
-show it.</b> Export the signed receipt and verify it offline.</p>
+against the gate logic in your browser. <b>Split-payment now freezes at the
+aggregate</b> (rolling velocity window); the slow-drip residual is stated
+in the lab, not hidden. Export the signed receipt and verify it offline.</p>
 <p class="fine"><a href="lab.html">Open the attack lab</a> — simulated rail,
 per-run demo keys, no chain calls, no real funds; devnet program linked from
 the lab.</p>

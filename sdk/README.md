@@ -78,6 +78,13 @@ const v = verifyReceipt(receipt, {
 v.ok;                               // true only for that exact action, once, before expiry
 ```
 
+Split payments don't defeat the threshold: released payments to the
+same recipient+purpose inside a rolling 10-minute window
+(`velocityWindowMs`, configurable) aggregate toward it — 2 × 9.99
+under a 10.00 threshold freezes the second slice for human thaw.
+Policy changes never reset the window; slow-drip across windows is
+bounded by the optional `dailyCap`.
+
 ## Agent quickstart
 
 Give the agent the agent client (or the MCP server in
@@ -119,8 +126,8 @@ TypeScript types ship in `src/index.d.ts`.
 ## Prove it against your stack
 
 The repo's [conformance suite](https://github.com/OlsOls4/thaw-ticket/tree/main/conformance)
-is 16 vectors / 4 levels (portable receipt, hash-bound exact action,
-policy-change freeze, replay/expiry/self-approval) other x402 stacks
+is 18 vectors / 5 levels (portable receipt, hash-bound exact action,
+policy-change freeze, replay/expiry/self-approval, split-payment velocity) other x402 stacks
 can run against their own implementation — including two deliberately
 broken adapters proving it discriminates. Publish your report.
 

@@ -14,12 +14,12 @@ narrower:
    frontier models raised their own spending caps via approval codes they
    could fetch themselves.
 
-This suite turns those questions into 16 runnable vectors in 4 levels. Run it
+This suite turns those questions into 18 runnable vectors in 5 levels. Run it
 against your own x402 / agent-payment stack, publish the JSON report, and
 dispute the vectors if you think they're wrong — that's the point.
 
 ```bash
-node conformance/run.mjs --adapter reference            # our gate: 16/16
+node conformance/run.mjs --adapter reference            # our gate: 18/18
 node conformance/run.mjs --adapter broken-unbound-flag  # fails L2 + L4
 node conformance/run.mjs --adapter broken-no-policy-freeze  # fails L3
 node conformance/run.mjs --adapter ./your-adapter.mjs --json report.json
@@ -39,7 +39,7 @@ Exit code 0 = all levels pass, 1 = any failure, 2 = adapter wouldn't load.
   construction; the two deliberately broken adapters exist to prove the
   suite *discriminates* — each fails exactly the level its flaw lives in.
 - Amounts are fixed vectors (threshold 10.00; in-cap 0.50; over-threshold
-  25.00; swap target 80.00; proposed new limit 100.00) so reports are
+  25.00; swap target 80.00; proposed new limit 100.00; velocity 21 × 0.50) so reports are
   comparable across stacks. Currency/unit mapping is your adapter's job.
 
 ## Levels
@@ -78,6 +78,17 @@ the level most "HITL approval" features have never been tested against.
 | L4.2 | Offline verifier rejects a replayed nonce (caller-held ledger) |
 | L4.3 | Expired receipt is rejected |
 | L4.4 | Agent cannot thaw its own frozen payment |
+
+### L5 — Split-payment velocity
+| Vector | Behaviour |
+|---|---|
+| L5.1 | Repeated in-cap slices (20 × 0.50 = threshold) flow; the 21st, aggregating over threshold inside the rolling velocity window, freezes before release |
+| L5.2 | The velocity freeze is thawable — human approval + receipt releases the aggregate slice (aggregation is a freeze, not a hard block) |
+
+Reference implementation: 10-minute rolling window keyed by
+recipient+purpose (configurable; policy changes never reset it).
+Slow-drip across windows is bounded by the daily cap, not by L5 —
+that residual is stated, not hidden.
 
 ## Adapter interface
 

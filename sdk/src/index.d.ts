@@ -15,6 +15,13 @@ export interface GateOptions {
   currency?: string;
   merchantId?: string;
   catalog?: CatalogItem[];
+  /** Rolling split-payment window (ms, default 600000 = 10 min; 0 disables).
+   *  Released payments to same recipient+purpose aggregate toward threshold. */
+  velocityWindowMs?: number;
+  /** Optional hard per-UTC-day ceiling (slow-drip bound). */
+  dailyCap?: string | null;
+  /** Injectable clock (ms epoch) for tests. */
+  now?: () => number;
 }
 
 export interface Action {
@@ -25,6 +32,8 @@ export interface Action {
 export interface Challenge {
   ticketId: string; action?: Action; actionHash: string;
   reason: string; expiresAt: string; newThreshold?: string;
+  triggeredRule?: 'amount>threshold' | 'velocity-aggregate>threshold' | 'daily-cap';
+  velocity?: { windowMs: number; aggregateBeforeBase: number; aggregateAfterBase: number };
   onchain?: Record<string, unknown>;
 }
 
@@ -67,7 +76,7 @@ export interface Gate {
   gate: unknown;
   issuerPublicKeyPem: string;
   readonly threshold: string;
-  readonly policy: { threshold: string; currency: string; version: string };
+  readonly policy: { threshold: string; currency: string; version: string; velocityWindowMs: number; dailyCap: string | null };
   purchase(args: { itemId: string; agent: string | { id: string }; receipt?: Receipt | null }): PurchaseResult;
   thaw(args: { ticketId: string; approverId: string; decision?: 'approve' | 'deny'; ttlSeconds?: number }): ThawResult;
   ticketStatus(ticketId: string): { ticketId: string; status: string; actionHash?: string; expiresAt?: string | null };

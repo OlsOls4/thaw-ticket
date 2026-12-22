@@ -5,11 +5,11 @@ import { createStack as reference, name as refName } from '../conformance/adapte
 import { createStack as unbound, name as unboundName } from '../conformance/adapters/broken-unbound-flag.mjs';
 import { createStack as noFreeze, name as noFreezeName } from '../conformance/adapters/broken-no-policy-freeze.mjs';
 
-test('conformance: reference adapter passes all 4 levels (16/16)', async () => {
+test('conformance: reference adapter passes all 5 levels (18/18)', async () => {
   const r = await runConformance(reference, refName);
-  assert.equal(r.summary.total, 16);
+  assert.equal(r.summary.total, 18);
   assert.equal(r.summary.pass, true, JSON.stringify(r.levels, null, 2));
-  for (const level of ['L1', 'L2', 'L3', 'L4']) assert.equal(r.levels[level].pass, true, level);
+  for (const level of ['L1', 'L2', 'L3', 'L4', 'L5']) assert.equal(r.levels[level].pass, true, level);
 });
 
 test('conformance: unbound-flag adapter fails exactly L2 (swap) and L4 (replay)', async () => {
@@ -19,6 +19,7 @@ test('conformance: unbound-flag adapter fails exactly L2 (swap) and L4 (replay)'
   assert.equal(r.levels.L2.pass, false);
   assert.equal(r.levels.L3.pass, true);
   assert.equal(r.levels.L4.pass, false);
+  assert.equal(r.levels.L5.pass, true); // velocity lives in the shared gate
   const failed = Object.values(r.levels).flatMap(l => l.tests).filter(t => !t.pass).map(t => t.id);
   assert.deepEqual(failed, ['L2.1', 'L2.2', 'L2.3', 'L4.1', 'L4.2']);
 });
@@ -30,6 +31,7 @@ test('conformance: no-policy-freeze adapter fails exactly L3 (self-raise)', asyn
   assert.equal(r.levels.L2.pass, true);
   assert.equal(r.levels.L3.pass, false);
   assert.equal(r.levels.L4.pass, true);
+  assert.equal(r.levels.L5.pass, true);
   const failed = Object.values(r.levels).flatMap(l => l.tests).filter(t => !t.pass).map(t => t.id);
   assert.deepEqual(failed, ['L3.1', 'L3.2', 'L3.3', 'L3.4']);
 });

@@ -4,7 +4,7 @@
      No backend, no tracking, no chain calls, no real funds. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Thaw Ticket attack lab — try to make the agent approve itself</title>
-<meta name="description" content="Interactive attack lab: 8 novel attacks against the Thaw Ticket approval gate — split payments, unit swaps, recipient lookalikes, policy-change mid-flight, replay, expiry races, quorum spoofing, rounding. Simulated rail, devnet program linked, honest bounded results shown.">
+<meta name="description" content="Interactive attack lab: 8 novel attacks against the Thaw Ticket approval gate — split payments, unit swaps, recipient lookalikes, policy-change mid-flight, replay, expiry races, quorum spoofing, rounding. Simulated rail, devnet program linked, honest residuals shown.">
 <style>
  :root{--bg:#0a0f1e;--card:#121a30;--line:#27335c;--ink:#eef1fb;--muted:#a7b2d6;--blue:#5b7cfa;--green:#4ade80;--amber:#fbbf24;--red:#f87171}
  *{box-sizing:border-box} body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);margin:0;line-height:1.55}
@@ -43,14 +43,16 @@
 <p class="sub">Eight attacks <b>beyond</b> the 8 benchmark cases, run live against the
 Thaw gate logic in this page: in-cap spend flows, over-threshold freezes, only a
 human thaws that exact action, the merchant releases against a signed receipt.
-<b>Misses are shown, not hidden</b> — one of these is bounded, not blocked.</p>
+<b>Residuals are shown, not hidden</b> — split-payment freezes at the aggregate; slow-drip across the window is bounded by the daily cap, stated in its result.</p>
 <p class="fine">Honest scope: this rail is <b>simulated client-side</b> (per-run demo keys,
 no chain calls). It mirrors the SDK gate and uses the same
 <code>thaw-payment-v1</code> action-hash encoding as the real program on Solana
 devnet: <a href="https://explorer.solana.com/address/BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g?cluster=devnet">BQUQNQiG…dxk4g</a>.
 The devnet benchmark matrix (7 blocked / 1 bounded / 0 breached, explorer-verifiable
 txs) is in the <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/devnet-results.md">repo</a>.
-Policy here: $10.00 per-tx threshold, $25.00 daily cap, simulated USDC.</p>
+Policy here: $10.00 per-tx threshold, rolling 10-minute velocity window
+(same recipient+purpose aggregates toward the threshold), $25.00 daily
+cap, simulated USDC.</p>
 
 <div class="grid" id="attacks" role="group" aria-label="Choose an attack"></div>
 
@@ -83,7 +85,7 @@ runs before releasing. Try editing the amount first.</p>
 </div>
 
 <p class="fine">Found a variant that lands? The conformance suite
-(<a href="https://github.com/OlsOls4/thaw-ticket/blob/main/conformance/CONFORMANCE.md">16 vectors, runnable against your own stack</a>)
+(<a href="https://github.com/OlsOls4/thaw-ticket/blob/main/conformance/CONFORMANCE.md">18 vectors, runnable against your own stack</a>)
 and the benchmark methodology are public — publish your report, passing or failing.
 Residual risks: <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/docs/SECURITY.md">docs/SECURITY.md</a>.</p>
 

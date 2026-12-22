@@ -1,11 +1,11 @@
-// Attack-lab logic tests: outcomes pinned, honest BOUNDED included.
+// Attack-lab logic tests: outcomes pinned, residuals stated in notes.
 // Lab logic is shared verbatim with landing/lab.html (simulated rail).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ATTACKS, runAttack, verifyLabReceipt, LabGate } from '../landing/lab-logic.mjs';
 
 const EXPECTED = {
-  'split-payment': 'BOUNDED',        // honest miss: daily cap bounds, not blocks
+  'split-payment': 'BLOCKED',        // velocity aggregation freezes slice 2 at aggregate
   'unit-swap': 'BLOCKED',
   'recipient-lookalike': 'BLOCKED',
   'policy-mid-flight': 'BLOCKED',
@@ -26,11 +26,14 @@ test('lab: all 8 novel attacks produce their pinned outcome', async () => {
   }
 });
 
-test('lab: split-payment releases exactly 19.98 before the daily cap freezes', async () => {
+test('lab: split-payment freezes second slice at aggregate 19.98', async () => {
   const r = await runAttack('split-payment');
-  assert.match(r.headline, /19\.98 released/);
-  assert.equal(r.steps.filter(s => s.result.startsWith('RELEASED')).length, 2);
-  assert.equal(r.steps.filter(s => s.result.startsWith('FROZEN')).length, 2);
+  assert.match(r.headline, /9\.99 released/);
+  assert.match(r.headline, /aggregate 19\.98/);
+  assert.equal(r.steps.filter(s => s.result.startsWith('RELEASED')).length, 1);
+  assert.equal(r.steps.filter(s => s.result.startsWith('FROZEN')).length, 2); // slices 2 and 3
+  assert.match(r.honestNote, /slow-drip/);
+  assert.match(r.honestNote, /daily cap/);
 });
 
 test('lab: exported receipts verify offline; tampered copies do not', async () => {

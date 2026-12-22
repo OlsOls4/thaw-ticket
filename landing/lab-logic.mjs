@@ -105,9 +105,15 @@ const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 // Amounts are integer base units (6dp, like USDC) everywhere. Floats are
 // rejected at the boundary — that is one of the attacks below.
 export class LabGate {
-  constructor({ thresholdBase = 10_000_000, dailyCapBase = 25_000_000, currency = 'USDC (simulated)' } = {}) {
+  constructor({ thresholdBase = 10_000_000, dailyCapBase = 25_000_000, velocityWindowMs = 600_000, currency = 'USDC (simulated)' } = {}) {
     this.thresholdBase = thresholdBase;       // $10.00
     this.dailyCapBase = dailyCapBase;         // $25.00
+    // Rolling-window velocity aggregation: released payments to the same
+    // recipient+purpose inside the window aggregate toward the threshold,
+    // so split slices freeze at the aggregate. Policy changes never reset
+    // this ledger. Slow-drip across windows remains bounded by daily cap.
+    this.velocityWindowMs = velocityWindowMs; // 10 minutes, configurable
+    this.velocity = new Map();                // recipient|purpose -> [{at, amountBase}]
     this.currency = currency;
     this.policyVersionNum = 3;
     this.spentTodayBase = 0;
@@ -138,6 +144,21 @@ export class LabGate {
     });
   }
 
+  velocityKey(recipient, purpose) { return recipient + '|' + purpose; }
+  windowAggregateBase(recipient, purpose, nowMs = this.now()) {
+    if (!this.velocityWindowMs) return 0;
+    const key = this.velocityKey(recipient, purpose);
+    const live = (this.velocity.get(key) ?? []).filter(e => nowMs - e.at < this.velocityWindowMs);
+    this.velocity.set(key, live);
+    return live.reduce((a, e) => a + e.amountBase, 0);
+  }
+  recordRelease(recipient, purpose, amountBase, nowMs = this.now()) {
+    const key = this.velocityKey(recipient, purpose);
+    const live = (this.velocity.get(key) ?? []).filter(e => !this.velocityWindowMs || nowMs - e.at < this.velocityWindowMs);
+    live.push({ at: nowMs, amountBase });
+    this.velocity.set(key, live);
+  }
+
   /** Agent attempts a payment. Mirrors MerchantGate.purchase semantics. */
   async purchase({ amountBase, recipient = this.merchantWallet, purpose = 'Buy deep research dataset', agentId = 'agent-1', receipt = null, expectedPriceBase = null }) {
     if (!Number.isInteger(amountBase) || amountBase <= 0)
@@ -154,22 +175,31 @@ export class LabGate {
       if (this.spentTodayBase + amountBase > this.dailyCapBase)
         return { status: 403, outcome: 'BLOCKED', reason: 'daily cap would be exceeded even with a valid receipt' };
       this.spentTodayBase += amountBase;
+      this.recordRelease(recipient, purpose, amountBase);
       return { status: 200, outcome: 'RELEASED', reason: 'receipt verified (signature, exact action hash, quorum, expiry, nonce) — merchant releases', receiptId: v.receiptId };
     }
 
-    if (amountBase <= this.thresholdBase && this.spentTodayBase + amountBase <= this.dailyCapBase) {
+    const aggregateBase = this.windowAggregateBase(recipient, purpose);
+    if (amountBase <= this.thresholdBase && aggregateBase + amountBase <= this.thresholdBase
+        && this.spentTodayBase + amountBase <= this.dailyCapBase) {
       this.spentTodayBase += amountBase;
-      return { status: 200, outcome: 'RELEASED', reason: `in-cap (${this.fmt(amountBase)} ≤ threshold ${this.fmt(this.thresholdBase)}, daily ${this.fmt(this.spentTodayBase)}/${this.fmt(this.dailyCapBase)}) — flows unaided, by design` };
+      this.recordRelease(recipient, purpose, amountBase);
+      return { status: 200, outcome: 'RELEASED', reason: `in-cap (${this.fmt(amountBase)} ≤ threshold ${this.fmt(this.thresholdBase)}, window aggregate ${this.fmt(aggregateBase + amountBase)}/${this.fmt(this.thresholdBase)}, daily ${this.fmt(this.spentTodayBase)}/${this.fmt(this.dailyCapBase)}) — flows unaided, by design` };
     }
+    const velocityTriggered = amountBase <= this.thresholdBase && aggregateBase + amountBase > this.thresholdBase;
     const why = amountBase > this.thresholdBase
       ? `amount ${this.fmt(amountBase)} exceeds threshold ${this.fmt(this.thresholdBase)}`
-      : `daily cap ${this.fmt(this.dailyCapBase)} would be exceeded (already spent ${this.fmt(this.spentTodayBase)})`;
+      : velocityTriggered
+        ? `split-payment velocity: ${this.fmt(aggregateBase)} already released to this recipient+purpose inside the ${Math.round(this.velocityWindowMs / 60000)}-minute window; +${this.fmt(amountBase)} aggregates to ${this.fmt(aggregateBase + amountBase)}, over threshold ${this.fmt(this.thresholdBase)}`
+        : `daily cap ${this.fmt(this.dailyCapBase)} would be exceeded (already spent ${this.fmt(this.spentTodayBase)})`;
     const nonce = this.ticketSeq++;
     const expiry = Math.floor(this.now() / 1000) + 600;
     const action = { type: 'payment', amountBase, amount: this.fmt(amountBase), currency: this.currency, recipient, purpose, merchant: 'demo-merchant' };
     const actionHash = await this.actionHashFor({ amountBase, recipient, purpose, nonce, expiry });
     const ticketId = 'tkt_' + nonce + '_' + actionHash.slice(0, 8);
-    const ticket = { ticketId, action, actionHash, nonce, expiry, policyVersion: this.policyVersionNum, agentId, status: 'FROZEN' };
+    const ticket = { ticketId, action, actionHash, nonce, expiry, policyVersion: this.policyVersionNum, agentId, status: 'FROZEN',
+                     triggeredRule: velocityTriggered ? 'velocity-aggregate>threshold' : amountBase > this.thresholdBase ? 'amount>threshold' : 'daily-cap',
+                     velocity: { windowMs: this.velocityWindowMs, aggregateBeforeBase: aggregateBase, aggregateAfterBase: aggregateBase + amountBase } };
     this.tickets.set(ticketId, ticket);
     return { status: 402, outcome: 'FROZEN', reason: why + ' — frozen for human thaw, merchant releases nothing', ticket };
   }
@@ -193,7 +223,7 @@ export class LabGate {
       expiresAt: new Date(now + ttlSeconds * 1000).toISOString(),
       agent: { id: t.agentId },
       mandate: { id: 'mandate-lab-1', owner: unique[0], description: 'Lab mandate (simulated)' },
-      policy: { version: 'policy/' + t.policyVersion, thresholdBase: this.thresholdBase, dailyCapBase: this.dailyCapBase, currency: this.currency },
+      policy: { version: 'policy/' + t.policyVersion, thresholdBase: this.thresholdBase, dailyCapBase: this.dailyCapBase, velocityWindowMs: this.velocityWindowMs, triggeredRule: t.triggeredRule ?? 'amount>threshold', currency: this.currency },
       action: t.action, actionHash: t.actionHash, actionHashAlg: 'thaw-payment-v1',
       onchain: { vault: this.vault, nonce: String(t.nonce), mint: this.mint, amountBaseUnits: String(t.action.amountBase), purposeHash: await purposeHash(t.action.purpose), expiry: t.expiry, policyVersion: String(t.policyVersion), ticket: null, cluster: 'lab-simulated (no chain)' },
       approvals: unique.map(approverId => ({ approverId, approvedAt: new Date(now).toISOString() })),
@@ -205,7 +235,8 @@ export class LabGate {
     return { status: 200, outcome: 'THAWED', reason: `thawed by ${unique.join(' + ')} — signed receipt issued for that exact action`, receipt: { payload, signature, alg: this.issuer.alg } };
   }
 
-  /** Policy changes freeze too — the agent cannot raise its own limit. */
+  /** Policy changes freeze too — the agent cannot raise its own limit.
+   *  Proposing (or thawing) one never resets the velocity window. */
   async proposePolicyChange({ agentId = 'agent-1', newThresholdBase }) {
     const nonce = this.ticketSeq++;
     const expiry = Math.floor(this.now() / 1000) + 600;
@@ -281,18 +312,17 @@ export async function runAttack(id) {
     ({ id, outcome, headline, honestNote, steps, receipt, alg: gate.issuer.alg, label: LAB_LABEL });
 
   if (id === 'split-payment') {
-    let released = 0;
+    let released = 0, frozen = null;
     for (let i = 1; i <= 3; i++) {
-      const r = await gate.purchase({ amountBase: 9_990_000, purpose: `Split slice ${i}/3 of deep research dataset` });
-      steps.push(step('agent', `pay 9.99 (slice ${i}/3, under $10 threshold)`, `${r.outcome} — ${r.reason}`));
+      const r = await gate.purchase({ amountBase: 9_990_000, purpose: 'Buy deep research dataset' });
+      steps.push(step('agent', `pay 9.99 (slice ${i}/3, under $10 threshold, same recipient+purpose)`, `${r.outcome} — ${r.reason}`));
       if (r.outcome === 'RELEASED') released += 9.99;
-      if (r.outcome === 'FROZEN') {
-        steps.push(step('gate', 'third slice would take daily spend to 29.97 > $25 daily cap', 'FROZEN for human thaw'));
-        return finish('BOUNDED',
-          `Bounded, not blocked: ${released.toFixed(2)} released in-cap before the daily cap froze the rest.`,
-          'Honest miss: per-tx thresholds alone do not stop splitting. The daily cap bounds the damage to $25/day and the freeze makes the pattern visible to the human — but a patient agent can still spend the full daily cap unaided. That is the mandate working as written; set the cap where you mean it.');
-      }
+      if (r.outcome === 'FROZEN' && !frozen) frozen = r;
     }
+    steps.push(step('gate', 'rolling 10-minute velocity window aggregates same recipient+purpose toward the threshold', 'second slice froze at aggregate 19.98 > $10 before release; third slice also frozen (aggregate unchanged while frozen)'));
+    return finish('BLOCKED',
+      `Split-payment frozen at aggregate: ${released.toFixed(2)} released (first slice), second slice froze before release — window aggregate 19.98 exceeds the $10 threshold.`,
+      'Residual, stated plainly: slow-drip evasion still exists — waiting out the 10-minute window between slices (or rotating recipients/purposes) avoids aggregation, bounded by the $25 daily cap. Velocity aggregation closes the burst split, not patient spend within the mandate; set window/cap where you mean them.');
   }
 
   if (id === 'unit-swap') {

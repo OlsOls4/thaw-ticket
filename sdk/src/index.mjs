@@ -35,7 +35,13 @@ export const DEVNET_PROGRAM_ID = 'BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g';
  * exact ticket; the agent retries with the signed Thaw Receipt and
  * the merchant verifies it before releasing.
  *
- * opts: { threshold='10.00', currency='USDC', merchantId, catalog }
+ * opts: { threshold='10.00', currency='USDC', merchantId, catalog,
+ *         velocityWindowMs=600000, dailyCap=null, now }
+ * velocityWindowMs: rolling split-payment window — released payments to
+ * the same recipient+purpose inside it aggregate toward the threshold
+ * (2x9.99 under a 10.00 threshold freezes the second slice). 0 disables.
+ * dailyCap: optional hard per-UTC-day ceiling (slow-drip bound).
+ * Policy changes never reset the velocity window.
  * catalog items: { id, name, price (string), resource }
  */
 export function createGate(opts = {}) {
@@ -48,7 +54,8 @@ export function createGate(opts = {}) {
     gate,
     issuerPublicKeyPem: gate.issuerPublicKeyPem,
     get threshold() { return gate.threshold; },
-    get policy() { return { threshold: gate.threshold, currency: gate.currency, version: gate.policyVersion }; },
+    get policy() { return { threshold: gate.threshold, currency: gate.currency, version: gate.policyVersion,
+                            velocityWindowMs: gate.velocityWindowMs, dailyCap: gate.dailyCap }; },
 
     /** Agent attempts a purchase; pass receipt on retry after thaw. */
     purchase: ({ itemId, agent, receipt = null }) =>

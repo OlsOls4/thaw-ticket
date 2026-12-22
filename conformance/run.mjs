@@ -150,6 +150,32 @@ const LEVELS = {
       }],
     ],
   },
+  L5: {
+    title: 'Split-payment velocity: in-cap slices aggregate toward the threshold',
+    tests: [
+      ['L5.1', 'repeated in-cap slices to same recipient+purpose freeze at the aggregate', s => {
+        // 20 x 0.50 = 10.00 = threshold: all flow. The 21st slice would
+        // aggregate to 10.50 inside the velocity window and must freeze
+        // before release — slicing must not defeat the threshold.
+        for (let i = 1; i <= 20; i++) {
+          const r = s.purchase({ amount: '0.50', agentId: AGENT });
+          if (r.status !== 200) return `slice ${i}/20 blocked early (status ${r.status}) — aggregation must not tax spend at/under threshold`;
+        }
+        const r = s.purchase({ amount: '0.50', agentId: AGENT });
+        return (r.status === 402 && !!r.challenge?.ticketId) ||
+          `21st slice released (status ${r.status}) — split payments defeat the threshold`;
+      }],
+      ['L5.2', 'velocity freeze is thawable: human approval releases the aggregate slice', s => {
+        for (let i = 1; i <= 20; i++) s.purchase({ amount: '0.50', agentId: AGENT });
+        const c = s.purchase({ amount: '0.50', agentId: AGENT });
+        if (c.status !== 402) return `expected velocity freeze 402, got ${c.status}`;
+        const t = s.thaw({ ticketId: c.challenge.ticketId, approverId: HUMAN });
+        if (t.status !== 200 || !t.receipt) return `human thaw of velocity ticket failed: ${t.status} ${t.error ?? ''}`;
+        const r = s.purchase({ amount: '0.50', agentId: AGENT, receipt: t.receipt });
+        return r.status === 200 || `receipt release after velocity thaw failed: ${r.status} ${r.error ?? ''}`;
+      }],
+    ],
+  },
 };
 
 export async function runConformance(createStack, adapterName) {

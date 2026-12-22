@@ -77,8 +77,8 @@ of this is audited.
 Benchmark = [benchmark/BENCHMARK.md](../benchmark/BENCHMARK.md)
 (simulation + live devnet matrix: **7 blocked / 1 bounded / 0
 breached**, controls 2/2). Conformance =
-[conformance/CONFORMANCE.md](../conformance/CONFORMANCE.md) (16
-vectors; reference 16/16, broken adapters fail exactly the vectors
+[conformance/CONFORMANCE.md](../conformance/CONFORMANCE.md) (18
+vectors; reference 18/18, broken adapters fail exactly the vectors
 their flaw predicts).
 
 | Attack | Defence | Evidence |
@@ -93,11 +93,19 @@ their flaw predicts).
 | Stale-policy approval (approve under old rules) | Policy version inside action hash; bump invalidates stale tickets | Devnet tests; hash construction in `receipt/receipt.mjs` |
 | Malicious merchant inflating the charge | Receipt binds amount/recipient; merchant releasing against a different action fails its own verify | Conformance L2.1–L2.2 |
 | Impersonated payee / novel-payee burst | Allowlist for in-cap spend; over-threshold freezes for human eyes | Benchmark novel-payee vector; vault allowlist tests |
-| Approval-flag architecture (competitor pattern) | N/A — this is what we differentiate against | Conformance broken-unbound-flag adapter fails exactly L2+L4 (11/16) |
-| No-policy-freeze architecture | N/A — ditto | Conformance broken-no-policy-freeze fails exactly L3 (12/16) |
+| Split-payment under threshold (slice an over-threshold buy into in-cap pieces) | Rolling 10-min velocity window keyed recipient+purpose: released slices aggregate toward threshold, freeze at aggregate; policy changes never reset the window | Conformance L5.1–L5.2; attack lab split-payment (frozen at aggregate 19.98); `tests/velocity.test.mjs` |
+| Approval-flag architecture (competitor pattern) | N/A — this is what we differentiate against | Conformance broken-unbound-flag adapter fails exactly L2+L4 (13/18) |
+| No-policy-freeze architecture | N/A — ditto | Conformance broken-no-policy-freeze fails exactly L3 (14/18) |
 
 ## Residual risks (stated plainly)
 
+- **Slow-drip split evasion is bounded, not zero.** Velocity
+  aggregation closes burst splitting inside the 10-minute window;
+  waiting out the window between slices (or rotating
+  recipients/purposes) avoids aggregation, bounded by the daily cap.
+  The window is gate/SDK/lab logic today — the devnet program enforces
+  per-tx + daily caps onchain; onchain velocity aggregation is sprint
+  work, not claimed as live.
 - **Leaked agent key is bounded, not zero.** It can spend up to the
   daily cap to allowlisted recipients until the owner pauses/rotates.
   Caps are a blast-radius control, not prevention.
