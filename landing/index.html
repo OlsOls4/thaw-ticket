@@ -78,6 +78,15 @@ is not an audit. Two deliberately broken adapters ship with the suite to prove
 it discriminates (unbound approval flag fails swap/replay; no policy freeze
 fails self-raise).</p>
 
+<h2>SDK + security notes</h2>
+<p class="sub" style="font-size:16px">Installable <code>thaw-ticket</code> SDK (0.1.0,
+npm-ready): <code>createGate</code> for merchants, an agent client with
+<b>no approve method</b>, an owner client that is the only thaw surface, and
+portable offline <code>verifyReceipt</code> — merchant + agent quickstarts in
+the repo. Devnet/demo, unaudited, no real funds.</p>
+<p class="fine"><a href="https://github.com/OlsOls4/thaw-ticket/tree/main/sdk">SDK quickstarts</a> ·
+<a href="https://github.com/OlsOls4/thaw-ticket/blob/main/docs/SECURITY.md">Threat model, residual risks + disclosure</a></p>
+
 <h2>Join the design-partner list</h2>
 <p class="sub" style="font-size:16px">Devnet pilot first. Mainnet only after audit.
 Tell us what your agent buys and we'll invite the highest-spend builders first —

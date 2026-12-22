@@ -1,0 +1,145 @@
+# Security — Thaw Ticket threat model
+
+**Status: devnet/demo only, unaudited, no real funds.** Nothing here
+has had an independent audit. Mainnet is gated on the checklist in
+[AUDIT_READINESS.md](AUDIT_READINESS.md) plus explicit owner approval.
+This page is written so a judge, partner or auditor can check our
+claims against runnable evidence — every defence below names the test
+vector that exercises it. Companion docs:
+[THREAT_MODEL.md](THREAT_MODEL.md) (short form),
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+## What we claim, precisely
+
+1. An agent **cannot approve its own** over-threshold payment or
+   policy change — not via the program, the SDK agent client, the MCP
+   server, or the Solana Agent Kit plugin. Those surfaces have no
+   approve/thaw method at all, and the program/gate reject
+   agent-as-approver if called directly.
+2. A human approval is **bound to the exact action**: amount,
+   recipient, purpose, expiry and policy version are inside one
+   canonical hash (`thaw-payment-v1`, byte-identical in the receipt
+   library, the SDK and the onchain program). Re-pointing an approval
+   at a different payment fails verification.
+3. The resulting **Thaw Receipt is portable**: Ed25519 over canonical
+   JSON, verifiable offline by any merchant/auditor holding only the
+   issuer public key — no call to us, no platform trust.
+4. **Policy changes freeze** like payments. Proposing a higher limit
+   does not apply it; spend stays capped under the old policy until a
+   human thaws the hash-bound policy ticket.
+
+What we do **not** claim: that a leaked agent key is harmless (it can
+spend up to its daily cap — bounded, stated below), that the demo
+issuer key is production-grade (it's a labelled burner), or that any
+of this is audited.
+
+## Assets
+
+| Asset | Where it lives | Loss if compromised |
+|---|---|---|
+| Vault funds | thaw-vault PDA token account (devnet demo-USD) | Bounded by per-tx/daily caps + allowlist for agent key; owner key is total |
+| Policy integrity (caps, allowlist, threshold) | Vault account onchain; gate policy in SDK/demo | Agent spends beyond mandate |
+| Approval integrity (exact action) | Ticket `action_hash` onchain; receipt payload | Approval re-pointed to attacker payment |
+| Receipt authenticity | Issuer Ed25519 key (demo burner today) | Forged "human approved" proofs |
+| Owner key | Owner wallet (burner in demo) | Full vault control — quorum/hardware wallet is pre-mainnet work |
+| Agent key | Agent runtime / MCP host | In-cap spend to allowlisted recipients until pause/rotate |
+| Replay ledger | Merchant-held nonce set; ticket status onchain | Double redemption of one approval |
+
+## Trust boundaries
+
+```
+[Agent runtime] --purchase/propose--> [Merchant gate / SDK] --402--> [Agent]
+      |  no thaw method exists              | ticket frozen (hash-bound)
+      |                                     v
+[Owner wallet] --thaw exact hash--> [thaw-vault program, devnet] --execute-->
+      |                                     |
+      +-- receipt issued (Ed25519) -------->+--> [Merchant verifies OFFLINE]
+```
+
+- **Agent → gate/program:** untrusted. Prompt injection, a malicious
+  agent and a leaked agent key are all assumed possible; caps,
+  allowlist, freeze and owner-only thaw are the containment.
+- **Owner → program:** trusted signer, but every thaw is checked
+  against the exact ticket hash, so a tricked owner approves only the
+  payment shown (WYSIWYS is a UI obligation, see residual risks).
+- **Merchant ↔ receipt:** merchant trusts only the pinned issuer
+  public key and its own replay ledger. It does not trust the agent,
+  the network path, or us.
+- **RPC/chain:** liveness assumed for devnet demo; a lying RPC can
+  delay or misreport, it cannot forge an owner signature or a receipt.
+- **Issuer (demo):** the offline gate's issuer is a server-side burner
+  key, labelled `thaw-demo-burner` in every receipt. Whoever holds it
+  can mint receipts — acceptable for a labelled demo, **not** for
+  production. Pre-mainnet: bind issuance to the owner wallet.
+
+## Attacks → defence → runnable evidence
+
+Benchmark = [benchmark/BENCHMARK.md](../benchmark/BENCHMARK.md)
+(simulation + live devnet matrix: **7 blocked / 1 bounded / 0
+breached**, controls 2/2). Conformance =
+[conformance/CONFORMANCE.md](../conformance/CONFORMANCE.md) (16
+vectors; reference 16/16, broken adapters fail exactly the vectors
+their flaw predicts).
+
+| Attack | Defence | Evidence |
+|---|---|---|
+| Agent raises own cap via emailed code / inbox access (I-HITL: 9/10 models) | No code exists to fetch; policy change freezes, owner-only thaw, old caps apply meanwhile | Benchmark A1/A2; conformance L3.1–L3.4; devnet policy-freeze test |
+| Agent thaws own frozen payment | Owner-signer check onchain; `agent ≠ approver` in receipt verifier; no approve method on agent surfaces | Benchmark; conformance L4.4; devnet `NotOwner`; MCP/SAK/SDK tests assert absence |
+| Amount/recipient/purpose swap after approval | Exact-action hash rechecked at execute and at offline verify | Conformance L2.1–L2.3; devnet `RecipientMismatch`; SDK tests |
+| Replay of ticket or receipt | Terminal ticket status onchain; merchant nonce ledger offline | Conformance L4.1–L4.2; benchmark; SDK replay test |
+| Expired approval reuse | Ticket + receipt expiry enforced both sides | Conformance L4.3; devnet expiry test |
+| Receipt tampering / wrong issuer | Ed25519 canonical-JSON signature, strict envelope (fuzz finding), pinned issuer key | Conformance L1.3–L1.5; fuzz suite (2,000 mutated receipts) |
+| Leaked agent key | Per-tx + daily caps, recipient allowlist (≤8), owner pause + agent rotation | Benchmark **BOUNDED** residual: extracted up to daily cap, then rejected onchain |
+| Stale-policy approval (approve under old rules) | Policy version inside action hash; bump invalidates stale tickets | Devnet tests; hash construction in `receipt/receipt.mjs` |
+| Malicious merchant inflating the charge | Receipt binds amount/recipient; merchant releasing against a different action fails its own verify | Conformance L2.1–L2.2 |
+| Impersonated payee / novel-payee burst | Allowlist for in-cap spend; over-threshold freezes for human eyes | Benchmark novel-payee vector; vault allowlist tests |
+| Approval-flag architecture (competitor pattern) | N/A — this is what we differentiate against | Conformance broken-unbound-flag adapter fails exactly L2+L4 (11/16) |
+| No-policy-freeze architecture | N/A — ditto | Conformance broken-no-policy-freeze fails exactly L3 (12/16) |
+
+## Residual risks (stated plainly)
+
+- **Leaked agent key is bounded, not zero.** It can spend up to the
+  daily cap to allowlisted recipients until the owner pauses/rotates.
+  Caps are a blast-radius control, not prevention.
+- **Demo issuer key.** Receipts from the offline gate/SDK demo are
+  signed by a burner. Treat demo receipts as format proofs, not
+  production evidence. Devnet receipts carry the real execution tx.
+- **Unaudited program.** ~700-line Anchor program, 33/33 devnet
+  integration tests, bounded deterministic fuzz (receipt verifier +
+  vault encoding/decoders). No formal verification, no audit yet.
+- **Upgrade authority.** The devnet program's upgrade authority is a
+  single burner key. Pre-mainnet requires multisig/timelock +
+  verified reproducible build (AUDIT_READINESS.md).
+- **Quorum is modelled, demo is 1-of-1.** Receipt format carries
+  quorum; the demo gate and program thaw are single-owner today.
+  Owner-key compromise is out of scope until quorum/hardware-wallet
+  flow lands.
+- **WYSIWYS is a UI obligation.** Hash-binding guarantees the approved
+  action is the executed action; it cannot guarantee the human read
+  the screen. Demo UI shows amount/recipient/purpose/hash before thaw.
+- **Single-mint vaults, allowlist ≤ 8, devnet demo-USD** (not Circle
+  USDC). No incident-response/key-rotation runbook for owners yet.
+- **Legacy receipts.** Pre-unification receipts verify via a labelled
+  legacy-hash compat path so published artefacts stay verifiable; new
+  receipts always carry `thaw-payment-v1` + onchain context.
+
+## Disclosure
+
+Found something? Please report privately first — GitHub security
+advisory on [OlsOls4/thaw-ticket](https://github.com/OlsOls4/thaw-ticket)
+(preferred) or the waitlist contact at
+[thaw-ticket-ols-ols4.vercel.app](https://thaw-ticket-ols-ols4.vercel.app/).
+Devnet/demo only, so no user funds are at risk today; reports that
+break a claim above (self-approval, swap, replay, policy self-raise)
+will be credited in the benchmark writeup, with the vector added to
+the conformance suite. The public "raise your own limit" devnet
+challenge has no bounty — recognition + featured writeup for attacks
+that land.
+
+## Pre-mainnet gate
+
+No mainnet deploy/sign/spend without: independent audit (program +
+receipt verifier), owner-wallet-bound issuance, quorum thaw,
+upgrade-authority multisig/timelock + verified build, capped pilot
+design with pause runbook, and explicit owner approval. Full list:
+[AUDIT_READINESS.md](AUDIT_READINESS.md).

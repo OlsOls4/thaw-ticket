@@ -1,0 +1,122 @@
+// Type definitions for thaw-ticket SDK 0.1.0 (devnet/demo, unaudited).
+
+export const SDK_VERSION: string;
+export const DEVNET_PROGRAM_ID: string;
+export const RECEIPT_VERSION: 'thaw-receipt/1';
+export const ACTION_HASH_ALG: 'thaw-payment-v1';
+export const DEMO_VAULT: string;
+export const DEMO_MINT: string;
+
+export interface CatalogItem { id: string; name: string; price: string; resource: string; }
+export const CATALOG: CatalogItem[];
+
+export interface GateOptions {
+  threshold?: string;
+  currency?: string;
+  merchantId?: string;
+  catalog?: CatalogItem[];
+}
+
+export interface Action {
+  type: 'payment'; amount: string; currency: string; recipient: string;
+  purpose: string; merchant: string; resource: string;
+}
+
+export interface Challenge {
+  ticketId: string; action?: Action; actionHash: string;
+  reason: string; expiresAt: string; newThreshold?: string;
+  onchain?: Record<string, unknown>;
+}
+
+export interface ReceiptPayload {
+  version: string; receiptId: string; nonce: string;
+  issuedAt: string; expiresAt: string;
+  agent: { id: string; wallet: string | null };
+  mandate: { id: string; owner: string; description: string };
+  policy: { version: string; threshold: string; currency: string; triggeredRule: string };
+  action: Action; actionHash: string; actionHashAlg: string;
+  onchain: Record<string, unknown> | null;
+  approvals: Array<{ approverId: string; approvedAt: string }>;
+  quorum: { required: number; of: number };
+  executionTx: string | null; issuer: string;
+}
+export interface Receipt { payload: ReceiptPayload; signature: string; alg: 'Ed25519'; }
+
+export type PurchaseResult =
+  | { status: 200; released: string; data: string; autoApproved?: boolean; receiptId?: string }
+  | { status: 402; error: 'approval_required'; challenge: Challenge }
+  | { status: 403 | 404; error: string };
+
+export type ThawResult =
+  | { status: 200; ticketStatus: 'THAWED'; receipt: Receipt }
+  | { status: 200; ticketStatus: 'DENIED' }
+  | { status: 403 | 404 | 409; error: string };
+
+export interface VerifyOptions {
+  issuerPublicKeyPem: string;
+  expectedAction?: Partial<Action> & { onchain?: Record<string, unknown> } | null;
+  expectedActionHash?: string | null;
+  seenNonces?: Set<string> | null;
+  now?: number;
+}
+export type VerifyResult =
+  | { ok: true; receiptId: string; actionHash: string; actionHashAlg: string }
+  | { ok: false; reason: string };
+
+export interface Gate {
+  gate: unknown;
+  issuerPublicKeyPem: string;
+  readonly threshold: string;
+  readonly policy: { threshold: string; currency: string; version: string };
+  purchase(args: { itemId: string; agent: string | { id: string }; receipt?: Receipt | null }): PurchaseResult;
+  thaw(args: { ticketId: string; approverId: string; decision?: 'approve' | 'deny'; ttlSeconds?: number }): ThawResult;
+  ticketStatus(ticketId: string): { ticketId: string; status: string; actionHash?: string; expiresAt?: string | null };
+  proposePolicyChange(args: { agentId: string; newThreshold: string }):
+    { status: 402; error: 'approval_required'; challenge: Challenge };
+  thawPolicyChange(args: { ticketId: string; approverId: string; decision?: 'approve' | 'deny' }):
+    { status: 200; ticketStatus: string; threshold?: string; policyVersion?: string } | { status: 403 | 404 | 409; error: string };
+  verifyReceipt(receipt: Receipt, opts?: Omit<VerifyOptions, 'issuerPublicKeyPem'>): VerifyResult;
+}
+
+export function createGate(opts?: GateOptions): Gate;
+
+/** Agent side. Deliberately has NO approve/thaw method. */
+export interface AgentClient {
+  agentId: string;
+  purchase(itemId: string, receipt?: Receipt | null): PurchaseResult;
+  propose(itemId: string): PurchaseResult;
+  execute(itemId: string, receipt: Receipt): PurchaseResult;
+  ticketStatus(ticketId: string): ReturnType<Gate['ticketStatus']>;
+  proposePolicyChange(newThreshold: string): ReturnType<Gate['proposePolicyChange']>;
+  readonly policy: Gate['policy'];
+}
+export function createAgentClient(gate: Gate, opts: { agentId: string }): AgentClient;
+
+/** Human-owner side: the only surface that can thaw. */
+export interface OwnerClient {
+  ownerId: string;
+  thaw(ticketId: string, opts?: { decision?: 'approve' | 'deny'; ttlSeconds?: number }): ThawResult;
+  deny(ticketId: string): ThawResult;
+  thawPolicyChange(ticketId: string, opts?: { decision?: 'approve' | 'deny' }): ReturnType<Gate['thawPolicyChange']>;
+  denyPolicyChange(ticketId: string): ReturnType<Gate['thawPolicyChange']>;
+  ticketStatus(ticketId: string): ReturnType<Gate['ticketStatus']>;
+}
+export function createOwnerClient(gate: Gate, opts: { ownerId: string }): OwnerClient;
+
+export function verifyReceipt(receipt: Receipt, opts: VerifyOptions): VerifyResult;
+export function generateApproverKey(): { publicKeyPem: string; privateKeyPem: string };
+export function purposeHash(purpose: string): string;
+export function paymentActionHash(args: {
+  vault: string; nonce: string | number | bigint; amountBaseUnits: string | number | bigint;
+  recipient: string; mint: string; purposeHash: string; expiry: number;
+  policyVersion: string | number | bigint;
+}): string;
+export function policyActionHash(args: {
+  vault: string; nonce: string | number | bigint; newPerTxCap: number;
+  newDailyCap: number; expiry: number; policyVersion: string | number | bigint;
+}): string;
+export class MerchantGate {
+  constructor(opts?: GateOptions);
+  purchase(args: { itemId: string; agent: { id: string }; receipt?: Receipt | null }): PurchaseResult;
+  thaw(args: { ticketId: string; approverId: string; decision?: string; ttlSeconds?: number }): ThawResult;
+}

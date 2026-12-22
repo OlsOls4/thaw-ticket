@@ -37,6 +37,7 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | Shared devnet client | `integrations/thaw-client.mjs` | pay/propose/status/execute + receipt issuance |
 | 5-minute examples | `examples/` | merchant-verify + agent propose→poll→execute, runnable offline (demo-labelled) |
 | Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
+| SDK (`thaw-ticket` 0.1.0, npm-ready, unpublished) | `sdk/` | `createGate`/`createAgentClient` (no approve method)/`createOwnerClient`/`verifyReceipt`, types, merchant + agent quickstarts, tarball smoke-tested |
 | Thaw Conformance suite | `conformance/` | 16 vectors / 4 levels other x402 stacks can run against their own implementation: portable merchant-verifiable receipt, hash-bound exact action, policy-change freeze, replay/expiry/self-approval rejection |
 
 Devnet proof: execute tx
@@ -50,6 +51,7 @@ npm test                                   # receipt + merchant gate + examples
 node examples/merchant-verify.mjs          # 5-min seller integration (demo)
 node examples/agent-flow.mjs               # 5-min agent integration (demo backend)
 node conformance/run.mjs --adapter reference  # conformance suite vs our gate (16/16)
+cd sdk && npm test && npm pack --dry-run      # SDK tests + tarball contents
 npm run demo                               # real-UI demo, DEVNET banner
 cd integrations && npm test                # client + MCP + SAK plugin tests
 THAW_DEMO=1 node integrations/mcp/src/server.mjs   # MCP demo backend (labelled)
@@ -58,6 +60,7 @@ node integrations/scripts/devnet-receipt-demo.mjs  # full devnet arc (needs fund
 
 ## Architecture
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+[docs/SECURITY.md](docs/SECURITY.md) (threat model, residual risks, disclosure) ·
 [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) ·
 [docs/AUDIT_READINESS.md](docs/AUDIT_READINESS.md) ·
 [BUILD_LOG.md](BUILD_LOG.md) (dated, honest build record).
