@@ -38,6 +38,7 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | Solana Agent Kit plugin | `integrations/sak-plugin/` | SAK v2 plugin shape, prepared locally, not yet upstream |
 | Shared devnet client | `integrations/thaw-client.mjs` | pay/propose/status/execute + receipt issuance |
 | 5-minute examples | `examples/` | merchant-verify + agent propose→poll→execute, runnable offline (demo-labelled) |
+| 10-minute quickstart | `examples/quickstart-10min/` | MCP + delegated sub-caps end-to-end: offline arc in ~1s (no keys), then same tool names on devnet with human owner-CLI quorum thaw; honest limits labelled |
 | Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
 | SDK (`thaw-ticket` 0.1.0, npm-ready, unpublished) | `sdk/` | `createGate`/`createAgentClient` (no approve method)/`createOwnerClient`/`createChildClient` (delegated sub-caps)/`verifyReceipt`, types, merchant + agent quickstarts, tarball smoke-tested |
 | Thaw Conformance suite | `conformance/` | 18 vectors / 5 levels other x402 stacks can run against their own implementation: portable merchant-verifiable receipt, hash-bound exact action, policy-change freeze, replay/expiry/self-approval rejection, split-payment velocity aggregation |
@@ -53,6 +54,7 @@ with the signed receipt in `integrations/devnet-receipt.json`
 npm test                                   # receipt + merchant gate + examples
 node examples/merchant-verify.mjs          # 5-min seller integration (demo)
 node examples/agent-flow.mjs               # 5-min agent integration (demo backend)
+node examples/quickstart-10min/run.mjs     # 10-min MCP + sub-caps arc (offline; --devnet for real vault)
 node conformance/run.mjs --adapter reference  # conformance suite vs our gate (18/18)
 cd sdk && npm test && npm pack --dry-run      # SDK tests + tarball contents
 npm run demo                               # real-UI demo, DEVNET banner

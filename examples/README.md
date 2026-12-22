@@ -11,7 +11,12 @@ merchant verifies a signed **Thaw Receipt** before releasing.
 > `BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g`); swap in the devnet
 > client/MCP/SAK wiring when you're ready. Zero cost to try.
 
+**Start here:** [quickstart-10min/](quickstart-10min/) — MCP + delegated
+sub-caps end-to-end (offline arc in ~1s, then devnet with human
+owner-CLI quorum thaw).
+
 ```bash
+node examples/quickstart-10min/run.mjs  # 10-min MCP + sub-caps (offline)
 node examples/merchant-verify.mjs   # seller side: verify receipt, then release
 node examples/agent-flow.mjs        # agent side: propose -> poll -> execute after thaw
 node --test examples/tests/*.test.mjs
