@@ -31,7 +31,7 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 ## What's here
 | Piece | Path | State |
 |---|---|---|
-| thaw-vault Anchor program | `thaw-vault/` | Live on devnet `BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g` (upgraded 22 Dec: onchain velocity aggregation + m-of-n quorum thaw), 33/33 main + 17/17 velocity + 31/31 quorum devnet tests |
+| thaw-vault Anchor program | `thaw-vault/` | Live on devnet `BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g` (upgraded 22 Dec: onchain velocity aggregation + m-of-n quorum thaw + velocity params policy-ticket changeable under quorum, aggregates never reset), 33/33 main + 17/17 velocity + 31/31 quorum + 39/39 velocity-change devnet tests |
 | Thaw Receipt + verifier | `receipt/` | `thaw-receipt/1`, Ed25519 canonical JSON, open verifier CLI |
 | Merchant/x402-style gate + demo UI | `merchant/`, `ui/` | `npm run demo` → localhost:8787, 9/9 tests |
 | MCP server | `integrations/mcp/` | 6 agent tools, **no approve tool by design**; server.json ready |

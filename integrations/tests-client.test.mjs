@@ -24,7 +24,7 @@ test('decodeVault/decodeTicket layouts', () => {
   owner.toBuffer().copy(d, 619); agent.toBuffer().copy(d, 651); d[779] = 2; d[780] = 2;
   const v2 = decodeVault(d);
   assert.deepEqual(v2.approvers, [owner.toBase58(), agent.toBase58()]); assert.equal(v2.quorum, 2);
-  const t = Buffer.alloc(551);
+  const t = Buffer.alloc(567);
   t.writeBigUInt64LE(0n, 40); t[48] = 0; t[49] = 2; t.writeBigUInt64LE(50_000_000n, 50);
   owner.toBuffer().copy(t, 58);
   const tk = decodeTicket(t);

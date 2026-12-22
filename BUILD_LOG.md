@@ -294,3 +294,35 @@ integrations 12/12 (8 prior + 4 fuzz), thaw-vault devnet suite re-run
 - Honest limits: approver key management/recovery is operator's
   problem (lost keys can brick thaw), deny remains owner-only,
   offline demo gate models quorum in-process, unaudited.
+
+## 2026-12-22 — Velocity params policy-ticket changeable (devnet upgrade)
+- thaw-vault upgraded on devnet (same ID
+  BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g, slot 536000073,
+  upgrade tx uyeTp9WHxTmVoGHMzn9FFs5wmeeY6WeEkPH1e9VLyEWTvkZraq6SY6wG1aajpVSP95KnMpiGGNJXho98cDAkB87,
+  .so 351,176B; CLI write-buffer 429'd after creating buffer
+  ECSv41B4…, completed via paced manual Write txs, byte-verified,
+  then CLI deploy --buffer extend+upgrade). Cost check first: buffer
+  rent 0.905 SOL refunded on upgrade, extend rent ~0.014, net upgrade
+  spend ~0.016; deployer 1.070 -> 1.055 SOL post-upgrade, 0.935 after
+  devnet suite (test funding parked in generated keys). Reserve
+  >=0.4 SOL held throughout post-upgrade.
+- Design: propose_velocity_change (KIND_VELOCITY=3) freezes window/
+  threshold change under CURRENT quorum; bounds window 1s-7d
+  (MAX raised 1d->7d), threshold >= per-tx cap, disable only explicit
+  0/0; agent proposes but can never approve (AgentCannotApprove);
+  apply only at quorum, expiry binds, policy_version bumps. Slots/
+  aggregates NEVER reset: live aggregates carry and live slot windows
+  re-anchor at apply time so shortening cannot drop an aggregate
+  early (fail-closed). Ticket grew 551->567B (payload appended);
+  pre-change tickets unreadable, fresh tickets required. Clients/
+  decoders updated (thaw-client proposeVelocityChange/applyPolicyChange,
+  decodeTicket kind+payload, fuzz/client tests).
+- Tests: local Surfpool velocity-change 36/36, main 31/31, quorum
+  27/27, velocity 15/15; devnet velocity-change 39/39 (vault
+  8UNQECaM2KBUtVu4j8nQY3JyaPFJCrmNCNmxBXG9RKmG: bounds rejects,
+  weaken/shorten/disable freeze->quorum->apply, aggregate carry
+  pinned behaviourally + in state, expiry). Root 41/41, integrations
+  12/12.
+- Honest limits: re-anchoring extends aggregation after a param
+  change (conservative, stated); anchored-window/rotation residuals
+  unchanged, daily-cap bounded; unaudited.

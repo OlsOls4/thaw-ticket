@@ -11,7 +11,7 @@
 //!   (Composition note: in-cap spend can alternatively be delegated via the
 //!   native Solana Subscriptions & Allowances program; this vault is the
 //!   escrow/enforcement adapter for the freeze/thaw path. See BUILD_LOG.md.)
-//! - Over-cap payments and ANY policy/limit/quorum change freeze as a
+//! - Over-cap payments and ANY policy/limit/quorum/velocity change freeze as a
 //!   hash-bound ticket. Thaw requires m-of-n distinct approver signatures
 //!   on that exact ticket (default 1-of-1 owner); the agent key is
 //!   cryptographically incapable of self-approval, even if it is
@@ -31,13 +31,14 @@ pub const WINDOW_SECS: i64 = 86_400;
 /// Bounded velocity ledger: fixed slots keyed by
 /// hash(recipient || purpose_hash). See VelocitySlot limits below.
 pub const MAX_VELOCITY_SLOTS: usize = 4;
-pub const MAX_VELOCITY_WINDOW_SECS: i64 = 86_400;
+pub const MAX_VELOCITY_WINDOW_SECS: i64 = 604_800; // 7 days
 /// Bounded approver set for m-of-n quorum thaw.
 pub const MAX_APPROVERS: usize = 5;
 
 pub const KIND_PAYMENT: u8 = 0;
 pub const KIND_POLICY: u8 = 1;
 pub const KIND_QUORUM: u8 = 2;
+pub const KIND_VELOCITY: u8 = 3;
 
 pub const STATUS_FROZEN: u8 = 0;
 pub const STATUS_THAWED: u8 = 1;
@@ -67,14 +68,7 @@ pub mod thaw_vault {
         // aggregate ceiling per recipient+purpose per window; requiring
         // threshold >= per_tx_cap keeps a single in-cap payment releasable
         // (it is the *aggregate* of slices that freezes).
-        require!(
-            (0..=MAX_VELOCITY_WINDOW_SECS).contains(&velocity_window_secs),
-            ThawError::BadCaps
-        );
-        require!(
-            velocity_window_secs == 0 || velocity_threshold >= per_tx_cap,
-            ThawError::BadCaps
-        );
+        validate_velocity(velocity_window_secs, velocity_threshold, per_tx_cap)?;
         // Quorum: empty approvers + quorum 0 = legacy 1-of-1 owner thaw.
         let (approvers, quorum) = if approvers.is_empty() {
             require!(quorum <= 1, ThawError::BadQuorum);
@@ -251,6 +245,8 @@ pub mod thaw_vault {
         ticket.new_approvers = [Pubkey::default(); MAX_APPROVERS];
         ticket.new_approvers_len = 0;
         ticket.new_quorum = 0;
+        ticket.new_velocity_window_secs = 0;
+        ticket.new_velocity_threshold = 0;
         emit!(TicketFrozen {
             vault: vault.key(),
             ticket: ticket.key(),
@@ -313,6 +309,8 @@ pub mod thaw_vault {
         ticket.new_approvers = [Pubkey::default(); MAX_APPROVERS];
         ticket.new_approvers_len = 0;
         ticket.new_quorum = 0;
+        ticket.new_velocity_window_secs = 0;
+        ticket.new_velocity_threshold = 0;
         emit!(TicketFrozen {
             vault: vault.key(),
             ticket: ticket.key(),
@@ -369,11 +367,80 @@ pub mod thaw_vault {
         }
         ticket.new_approvers_len = new_approvers.len() as u8;
         ticket.new_quorum = new_quorum;
+        ticket.new_velocity_window_secs = 0;
+        ticket.new_velocity_threshold = 0;
         emit!(TicketFrozen {
             vault: vault.key(),
             ticket: ticket.key(),
             nonce,
             kind: KIND_QUORUM,
+            amount: 0,
+            recipient: Pubkey::default(),
+            action_hash,
+            expiry,
+        });
+        Ok(())
+    }
+
+    /// Freeze a velocity-parameter change. Velocity params are policy:
+    /// weakening them (window/threshold change, or disabling) is itself
+    /// thaw-gated by the CURRENT quorum, exactly like cap/quorum
+    /// changes. Applying never resets velocity slots: live aggregates
+    /// carry across the change (see apply handler).
+    /// Disable is explicit: window 0 AND threshold 0.
+    pub fn propose_velocity_change(
+        ctx: Context<ProposePolicyChange>,
+        new_velocity_window_secs: i64,
+        new_velocity_threshold: u64,
+        expiry: i64,
+    ) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        require!(expiry > now, ThawError::BadExpiry);
+        let vault = &mut ctx.accounts.vault;
+        validate_velocity(
+            new_velocity_window_secs,
+            new_velocity_threshold,
+            vault.per_tx_cap,
+        )?;
+        let nonce = vault.ticket_nonce;
+        vault.ticket_nonce = nonce.checked_add(1).ok_or(ThawError::Overflow)?;
+        let action_hash = velocity_change_action_hash(
+            &vault.key(),
+            nonce,
+            new_velocity_window_secs,
+            new_velocity_threshold,
+            expiry,
+            vault.policy_version,
+        );
+        let ticket = &mut ctx.accounts.ticket;
+        ticket.vault = vault.key();
+        ticket.nonce = nonce;
+        ticket.kind = KIND_VELOCITY;
+        ticket.status = STATUS_FROZEN;
+        ticket.amount = 0;
+        ticket.recipient = Pubkey::default();
+        ticket.mint = vault.mint;
+        ticket.purpose_hash = [0u8; 32];
+        ticket.action_hash = action_hash;
+        ticket.expiry = expiry;
+        ticket.policy_version = vault.policy_version;
+        ticket.created_at = now;
+        ticket.new_per_tx_cap = 0;
+        ticket.new_daily_cap = 0;
+        ticket.bump = ctx.bumps.ticket;
+        ticket.approvals = [Pubkey::default(); MAX_APPROVERS];
+        ticket.approvals_len = 0;
+        ticket.quorum_required = vault.quorum;
+        ticket.new_approvers = [Pubkey::default(); MAX_APPROVERS];
+        ticket.new_approvers_len = 0;
+        ticket.new_quorum = 0;
+        ticket.new_velocity_window_secs = new_velocity_window_secs;
+        ticket.new_velocity_threshold = new_velocity_threshold;
+        emit!(TicketFrozen {
+            vault: vault.key(),
+            ticket: ticket.key(),
+            nonce,
+            kind: KIND_VELOCITY,
             amount: 0,
             recipient: Pubkey::default(),
             action_hash,
@@ -506,7 +573,9 @@ pub mod thaw_vault {
         let now = Clock::get()?.unix_timestamp;
         let ticket = &mut ctx.accounts.ticket;
         require!(
-            ticket.kind == KIND_POLICY || ticket.kind == KIND_QUORUM,
+            ticket.kind == KIND_POLICY
+                || ticket.kind == KIND_QUORUM
+                || ticket.kind == KIND_VELOCITY,
             ThawError::WrongKind
         );
         require!(ticket.status == STATUS_THAWED, ThawError::NotThawed);
@@ -518,6 +587,15 @@ pub mod thaw_vault {
                 ticket.nonce,
                 ticket.new_per_tx_cap,
                 ticket.new_daily_cap,
+                ticket.expiry,
+                ticket.policy_version,
+            )
+        } else if ticket.kind == KIND_VELOCITY {
+            velocity_change_action_hash(
+                &ticket.vault,
+                ticket.nonce,
+                ticket.new_velocity_window_secs,
+                ticket.new_velocity_threshold,
                 ticket.expiry,
                 ticket.policy_version,
             )
@@ -538,7 +616,30 @@ pub mod thaw_vault {
             ticket.policy_version == vault.policy_version,
             ThawError::StalePolicyVersion
         );
-        if ticket.kind == KIND_QUORUM {
+        if ticket.kind == KIND_VELOCITY {
+            validate_velocity(
+                ticket.new_velocity_window_secs,
+                ticket.new_velocity_threshold,
+                vault.per_tx_cap,
+            )?;
+            vault.velocity_window_secs = ticket.new_velocity_window_secs;
+            vault.velocity_threshold = ticket.new_velocity_threshold;
+            // Slots/aggregates NEVER reset on a param change: live
+            // aggregates carry. Re-anchor live slot windows to apply
+            // time so a shortened window cannot drop an aggregate
+            // early; expiry thereafter follows the new window. This
+            // only ever extends aggregation (fail-closed direction).
+            for slot in vault.velocity_slots.iter_mut() {
+                if slot.aggregate > 0 {
+                    slot.window_start = now;
+                }
+            }
+            emit!(VelocityChanged {
+                vault: vault.key(),
+                velocity_window_secs: vault.velocity_window_secs,
+                velocity_threshold: vault.velocity_threshold,
+            });
+        } else if ticket.kind == KIND_QUORUM {
             validate_quorum(
                 &ticket.new_approvers[..ticket.new_approvers_len as usize],
                 ticket.new_quorum,
@@ -730,6 +831,42 @@ fn quorum_action_hash(
     hashv(&parts).to_bytes()
 }
 
+/// Velocity bounds: explicit disable is window 0 AND threshold 0.
+/// Enabled: window 1..=7d, threshold >= per_tx_cap (a single in-cap
+/// payment stays releasable; it is the aggregate that freezes).
+fn validate_velocity(window_secs: i64, threshold: u64, per_tx_cap: u64) -> Result<()> {
+    if window_secs == 0 {
+        require!(threshold == 0, ThawError::BadCaps);
+        return Ok(());
+    }
+    require!(
+        (1..=MAX_VELOCITY_WINDOW_SECS).contains(&window_secs),
+        ThawError::BadCaps
+    );
+    require!(threshold >= per_tx_cap, ThawError::BadCaps);
+    Ok(())
+}
+
+fn velocity_change_action_hash(
+    vault: &Pubkey,
+    nonce: u64,
+    new_window_secs: i64,
+    new_threshold: u64,
+    expiry: i64,
+    policy_version: u64,
+) -> [u8; 32] {
+    hashv(&[
+        b"thaw-velocity-change-v1",
+        vault.as_ref(),
+        &nonce.to_le_bytes(),
+        &new_window_secs.to_le_bytes(),
+        &new_threshold.to_le_bytes(),
+        &expiry.to_le_bytes(),
+        &policy_version.to_le_bytes(),
+    ])
+    .to_bytes()
+}
+
 fn velocity_key_hash(recipient: &Pubkey, purpose_hash: &[u8; 32]) -> [u8; 32] {
     hashv(&[b"thaw-velocity-v1", recipient.as_ref(), purpose_hash]).to_bytes()
 }
@@ -828,11 +965,15 @@ pub struct Ticket {
     pub new_approvers: [Pubkey; MAX_APPROVERS],
     pub new_approvers_len: u8,
     pub new_quorum: u8,
+    // Velocity-change payload (appended; ticket grew 551->567B,
+    // pre-velocity-change tickets unreadable — fresh tickets, devnet).
+    pub new_velocity_window_secs: i64,
+    pub new_velocity_threshold: u64,
 }
 impl Ticket {
     pub const SPACE: usize =
         8 + 32 + 8 + 1 + 1 + 8 + 32 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 8 + 1
-        + 32 * MAX_APPROVERS + 1 + 1 + 32 * MAX_APPROVERS + 1 + 1;
+        + 32 * MAX_APPROVERS + 1 + 1 + 32 * MAX_APPROVERS + 1 + 1 + 8 + 8;
 }
 
 // ---------- Contexts ----------
@@ -1040,6 +1181,12 @@ pub struct TicketExecuted {
     pub amount: u64,
     pub recipient: Pubkey,
     pub action_hash: [u8; 32],
+}
+#[event]
+pub struct VelocityChanged {
+    pub vault: Pubkey,
+    pub velocity_window_secs: i64,
+    pub velocity_threshold: u64,
 }
 #[event]
 pub struct TicketDenied {

@@ -101,15 +101,20 @@ their flaw predicts).
 
 - **Slow-drip split evasion is bounded, not zero.** Velocity
   aggregation closes burst splitting inside the window (10 minutes in
-  SDK/lab; onchain window/threshold are set at vault initialize);
+  SDK/lab; onchain window/threshold set at initialize, changeable only via quorum-thawed policy ticket);
   waiting out the window between slices (or rotating
   recipients/purposes) avoids aggregation, bounded by the daily cap.
   Onchain limits, stated plainly: 4 velocity slots per vault (a 5th
   live recipient+purpose key fails closed to the ticket path), windows
   anchor at the first slice (boundary evasion possible, daily-cap
   bounded), only autonomous `agent_pay` releases count (human-thawed
-  executions don't — each needed an owner signature), and velocity
-  params are not yet changeable via policy tickets. Vaults created by
+  executions don't — each needed an owner signature). Velocity
+  params ARE policy-ticket changeable (22 Dec): `propose_velocity_change`
+  freezes under the current quorum (bounds: window 1s–7d, threshold
+  ≥ per-tx cap, disable only explicit 0/0), the agent can propose but
+  never approve, and applying never resets slots — live aggregates
+  carry (live windows re-anchor at apply, so shortening cannot drop
+  an aggregate early). Vaults created by
   the pre-velocity program are not readable by the upgraded program
   (account layout grew) — create a fresh vault.
 - **Leaked agent key is bounded, not zero.** It can spend up to the
@@ -118,7 +123,7 @@ their flaw predicts).
 - **Demo issuer key.** Receipts from the offline gate/SDK demo are
   signed by a burner. Treat demo receipts as format proofs, not
   production evidence. Devnet receipts carry the real execution tx.
-- **Unaudited program.** ~1000-line Anchor program, 33/33 main + 17/17 velocity + quorum devnet
+- **Unaudited program.** ~1000-line Anchor program, 33/33 main + 17/17 velocity + 31/31 quorum + 39/39 velocity-change devnet
   integration tests, bounded deterministic fuzz (receipt verifier +
   vault encoding/decoders). No formal verification, no audit yet.
 - **Upgrade authority.** The devnet program's upgrade authority is a

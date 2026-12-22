@@ -20,7 +20,7 @@ export const toBaseUnits = (amount, decimals = 6) => {
 };
 export const STATUS = ['frozen', 'thawed', 'executed', 'denied', 'expired'];
 
-export const VAULT_SPACE = 781, TICKET_SPACE = 551, MAX_ALLOWLIST = 8, MAX_VELOCITY_SLOTS = 4, MAX_APPROVERS = 5;
+export const VAULT_SPACE = 781, TICKET_SPACE = 567, MAX_ALLOWLIST = 8, MAX_VELOCITY_SLOTS = 4, MAX_APPROVERS = 5;
 export function decodeVault(d) {
   // Fail closed on truncated/corrupt account data (fuzz finding, wave 3):
   // never return garbage fields from a short buffer.
@@ -58,7 +58,7 @@ export function decodeTicket(d) {
   if (!d || d.length < TICKET_SPACE) throw new Error(`ticket account data too short: ${d?.length ?? 0} < ${TICKET_SPACE} bytes`);
   return {
     vault: new PublicKey(d.subarray(8, 40)).toBase58(),
-    nonce: d.readBigUInt64LE(40).toString(), kind: ['payment', 'policy_change', 'quorum_change'][d[48]] ?? `unknown(${d[48]})`,
+    nonce: d.readBigUInt64LE(40).toString(), kind: ['payment', 'policy_change', 'quorum_change', 'velocity_change'][d[48]] ?? `unknown(${d[48]})`,
     status: STATUS[d[49]] ?? `unknown(${d[49]})`, amount: d.readBigUInt64LE(50).toString(),
     recipient: new PublicKey(d.subarray(58, 90)).toBase58(),
     mint: new PublicKey(d.subarray(90, 122)).toBase58(),
@@ -74,6 +74,9 @@ export function decodeTicket(d) {
     newApprovers: Array.from({ length: Math.min(d[549], MAX_APPROVERS) }, (_, i) =>
       new PublicKey(d.subarray(389 + i * 32, 421 + i * 32)).toBase58()),
     newQuorum: d[550],
+    // Velocity-change payload appended @551: window i64, threshold u64.
+    newVelocityWindowSecs: Number(d.readBigInt64LE(551)),
+    newVelocityThreshold: d.readBigUInt64LE(559).toString(),
   };
 }
 
@@ -140,6 +143,33 @@ export class ThawClient {
     const ticket = await this.ticketStatus(nonce);
     return { status: 'frozen', signature, purpose, expiry, ...ticket,
              approval: 'Human approvers must thaw this exact ticket (action hash above) outside the agent session, m-of-n quorum. The agent cannot approve itself.' };
+  }
+  /** Freeze a velocity-parameter change as a policy ticket (kind 3).
+   *  Agent may propose; only the current approver quorum can thaw it.
+   *  Disable is explicit: windowSecs 0 AND threshold 0. */
+  async proposeVelocityChange({ windowSecs, threshold, expirySeconds = 3600 }) {
+    this.requireAgent();
+    const policy = await this.getPolicy();
+    const nonce = policy.ticketNonce;
+    const expiry = Math.floor(Date.now() / 1000) + expirySeconds;
+    const tx = new Transaction().add(this.ix('propose_velocity_change',
+      [k(this.agent.publicKey, true, true), k(this.vault, false, true), k(this.ticketPda(nonce), false, true), k(SystemProgram.programId, false, false)],
+      Buffer.concat([i64(windowSecs), u64(threshold), i64(expiry)])));
+    const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
+    const ticket = await this.ticketStatus(nonce);
+    return { status: 'frozen', signature, expiry, ...ticket,
+             approval: 'Velocity params are policy: human approvers must thaw this exact ticket (m-of-n quorum) outside the agent session. Applying never resets velocity aggregates.' };
+  }
+  /** Apply a quorum-thawed policy/quorum/velocity-change ticket. */
+  async applyPolicyChange({ nonce }) {
+    this.requireAgent();
+    const before = await this.ticketStatus(nonce);
+    if (before.status !== 'thawed') throw new Error(`ticket ${nonce} is ${before.status}, not thawed — human quorum approval required first`);
+    const tx = new Transaction().add(this.ix('apply_policy_change',
+      [k(this.agent.publicKey, true, false), k(this.vault, false, true), k(this.ticketPda(nonce), false, true)], Buffer.alloc(0)));
+    const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
+    return { status: 'applied', signature, nonce: String(nonce), cluster: 'devnet',
+             explorer: `https://explorer.solana.com/tx/${signature}?cluster=devnet` };
   }
   /** Execute a thawed ticket; issues a Thaw Receipt carrying the real devnet execution tx. */
   async execute({ nonce, recipient, purpose = '', amountDisplay = null }) {

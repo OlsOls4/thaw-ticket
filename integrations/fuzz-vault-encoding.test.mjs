@@ -24,7 +24,7 @@ const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); r
 const i64 = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
 
 const IX = ['initialize_vault', 'agent_pay', 'propose_payment', 'propose_policy_change',
-  'propose_quorum_change', 'thaw', 'execute_thawed', 'apply_policy_change', 'deny', 'expire_ticket',
+  'propose_quorum_change', 'propose_velocity_change', 'thaw', 'execute_thawed', 'apply_policy_change', 'deny', 'expire_ticket',
   'set_paused', 'set_agent', 'withdraw'];
 
 test('instruction discriminators are distinct 8-byte Anchor discriminators', () => {
@@ -93,10 +93,10 @@ function vaultBuffer(r) {
   return d;
 }
 function ticketBuffer(r) {
-  const d = Buffer.alloc(8 + 32 + 8 + 1 + 1 + 8 + 32 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 8 + 1 + 32 * 5 + 1 + 1 + 32 * 5 + 1 + 1);
+  const d = Buffer.alloc(8 + 32 + 8 + 1 + 1 + 8 + 32 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 8 + 1 + 32 * 5 + 1 + 1 + 32 * 5 + 1 + 1 + 8 + 8);
   Keypair.generate().publicKey.toBuffer().copy(d, 8);
   d.writeBigUInt64LE(BigInt(Math.floor(r() * 100)), 40);
-  d[48] = Math.floor(r() * 2); d[49] = Math.floor(r() * 5);
+  d[48] = Math.floor(r() * 4); d[49] = Math.floor(r() * 5);
   d.writeBigUInt64LE(BigInt(Math.floor(r() * 1e9)), 50);
   Keypair.generate().publicKey.toBuffer().copy(d, 58);
   Keypair.generate().publicKey.toBuffer().copy(d, 90);

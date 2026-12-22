@@ -5,7 +5,8 @@
   "scripts": {
     "test": "node tests/thaw-vault.test.mjs",
     "test:velocity": "node tests/velocity.test.mjs",
-    "test:quorum": "node tests/quorum.test.mjs"
+    "test:quorum": "node tests/quorum.test.mjs",
+    "test:velocity-change": "node tests/velocity-change.test.mjs"
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.9",
