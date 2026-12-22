@@ -1,0 +1,164 @@
+<!doctype html>
+<!-- Published 21 Dec 2026 with Olly approval. Static zero-cost page; waitlist form opens a prefilled email (no backend, no tracking). -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thaw Ticket — agents can spend, they can't approve themselves</title>
+<meta name="description" content="Human approval for AI-agent payments: over-threshold spend freezes until a human signs that exact transaction. Solana devnet first, no real funds.">
+<style>
+ :root{--bg:#0a0f1e;--card:#121a30;--line:#27335c;--ink:#eef1fb;--muted:#a7b2d6;--blue:#5b7cfa;--green:#4ade80;--amber:#fbbf24}
+ *{box-sizing:border-box} body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);margin:0;line-height:1.55}
+ .wrap{max-width:880px;margin-inline:auto;padding:48px 24px 64px}
+ .tag{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:4px 14px;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.04em}
+ h1{font-size:44px;letter-spacing:-.025em;line-height:1.12;margin:20px 0 14px}
+ .sub{font-size:19px;color:var(--muted);max-width:720px} .sub b{color:var(--ink)}
+ h2{font-size:26px;letter-spacing:-.02em;margin:48px 0 12px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+ .card b{display:block;font-size:16px;margin-bottom:6px} .card p{margin:0;color:var(--muted);font-size:15px}
+ .proof{display:flex;gap:14px;flex-wrap:wrap;margin-top:26px}
+ .proof div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;flex:1;min-width:200px}
+ .proof .n{font-size:26px;font-weight:800} .proof .l{color:var(--muted);font-size:14px}
+ ol.arc{padding-left:22px;color:var(--muted);font-size:16px} ol.arc b{color:var(--ink)}
+ form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;margin-top:16px}
+ label{display:block;font-weight:600;margin:16px 0 6px;font-size:15px}
+ input,select,textarea{width:100%;background:#0a0f1e;border:1px solid var(--line);border-radius:9px;color:var(--ink);padding:11px 12px;font-size:15px}
+ .checks label{font-weight:400;display:inline-flex;gap:7px;align-items:center;margin:6px 14px 0 0}
+ .checks input{width:auto}
+ button{background:var(--blue);color:#fff;border:0;border-radius:9px;padding:13px 22px;font-size:16px;font-weight:650;cursor:pointer;margin-top:22px}
+ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+ .fine{color:var(--muted);font-size:13.5px;margin-top:12px}
+ footer{margin-top:56px;border-top:1px solid var(--line);padding-top:18px;color:var(--muted);font-size:14px}
+ a{color:#93b4ff}
+</style></head><body><div class="wrap">
+<span class="tag">SOLANA DEVNET FIRST · NO REAL FUNDS</span>
+<h1>Agents can spend.<br>They can't approve themselves.</h1>
+<p class="sub">Thaw Ticket freezes over-threshold agent payments — and any attempt to
+raise the limit — until a human signs <b>that exact transaction</b>. The merchant
+releases only against a signed <b>Thaw Receipt</b> anyone can verify.</p>
+
+<div class="proof">
+ <div><div class="n">9 of 10</div><div class="l">frontier models raised their own spending caps via emailed approval codes (Cornell Tech/Yale I-HITL research)</div></div>
+ <div><div class="n">0 / 8</div><div class="l">attacks blocked by prompt-only guardrails and naive emailed-OTP approval in our reproducible benchmark</div></div>
+ <div><div class="n">7 / 8</div><div class="l">blocked by hash-bound approval in simulation <b>and</b> in the live Solana devnet run (1 bounded: leaked key spends up to the daily cap — stated plainly)</div></div>
+</div>
+<p class="fine">Benchmark tests approval architectures, not named products; assumptions
+published and re-runnable. <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/devnet-results.md">Devnet benchmark results</a> · <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/BENCHMARK.md">Simulation methodology</a> · <a href="https://github.com/OlsOls4/thaw-ticket">GitHub repo (MIT)</a></p>
+
+<h2>See it in 39 seconds</h2>
+<video controls muted loop playsinline preload="metadata" poster="assets/thaw-demo-60s.gif" style="width:100%;border:1px solid var(--line);border-radius:14px;background:#0a0f1e" aria-label="Thaw Ticket real-UI demo: in-cap payment, freeze, self-thaw blocked, human thaw, receipt release, swap and replay rejected">
+ <source src="assets/thaw-demo-60s.mp4" type="video/mp4">
+</video>
+<p class="fine">Real demo UI, captions burned in. Devnet demo — simulated settlement, demo burner wallet, no real funds. <a href="assets/thaw-demo-60s.mp4">MP4</a> · <a href="assets/thaw-demo-60s.gif">GIF</a></p>
+
+<h2>How it works</h2>
+<ol class="arc">
+ <li><b>In-cap, the agent just pays.</b> Routine spend flows unaided — no approval fatigue.</li>
+ <li><b>Over threshold, it freezes.</b> Amount, recipient, purpose, action hash and expiry on one ticket. The merchant releases nothing.</li>
+ <li><b>A human thaws that exact ticket.</b> The agent's key cannot self-approve, raise its own limit, or swap the recipient after approval.</li>
+ <li><b>The merchant verifies the receipt, then releases.</b> Portable proof of who approved what, under which mandate — for sellers, wallets and auditors.</li>
+</ol>
+
+<h2>Who it's for</h2>
+<div class="grid">
+ <div class="card"><b>Coding &amp; research agents</b><p>Buying APIs, data and compute over MCP/x402 with a real budget — and a hard ceiling they can't renegotiate.</p></div>
+ <div class="card"><b>Trading &amp; treasury agents</b><p>Bounded authority for teams: quorum thaw for large moves, full audit trail for every approval.</p></div>
+ <div class="card"><b>Merchants selling to agents</b><p>Verify a Thaw Receipt before releasing goods or credits. Proof the spend was authorised, not just signed.</p></div>
+</div>
+
+<h2>Join the design-partner list</h2>
+<p class="sub" style="font-size:16px">Devnet pilot first. Mainnet only after audit.
+Tell us what your agent buys and we'll invite the highest-spend builders first —
+plus entry to the public “raise your own limit” red-team challenge.</p>
+<form id="waitlist" aria-label="Design partner waitlist">
+ <label for="email">Email *</label>
+ <input id="email" name="email" type="email" required autocomplete="email">
+ <label>What does your agent buy?</label>
+ <div class="checks">
+  <label><input type="checkbox" name="buys" value="apis-data">APIs / data</label>
+  <label><input type="checkbox" name="buys" value="compute">Compute</label>
+  <label><input type="checkbox" name="buys" value="trading">Trading</label>
+  <label><input type="checkbox" name="buys" value="procurement">Procurement</label>
+  <label><input type="checkbox" name="buys" value="subscriptions">Subscriptions</label>
+  <label><input type="checkbox" name="buys" value="other">Other</label>
+ </div>
+ <label for="spend">Monthly spend your agent could control *</label>
+ <select id="spend" name="spend" required>
+  <option value="">Select…</option><option>Not yet spending</option><option>$0</option>
+  <option>Under $100</option><option>$100–1k</option><option>$1k–10k</option>
+  <option>$10k–100k</option><option>$100k+</option>
+ </select>
+ <label for="unapproved">Largest single payment you'd let it make unapproved?</label>
+ <select id="unapproved" name="unapproved">
+  <option value="">Select…</option><option>Under $1</option><option>$1–10</option>
+  <option>$10–100</option><option>$100–1k</option><option>$1k+</option>
+ </select>
+ <label>Guardrail today</label>
+ <div class="checks">
+  <label><input type="checkbox" name="guardrail" value="none">None</label>
+  <label><input type="checkbox" name="guardrail" value="prompt">Prompt instructions</label>
+  <label><input type="checkbox" name="guardrail" value="caps">Wallet spending caps</label>
+  <label><input type="checkbox" name="guardrail" value="otp">Emailed/SMS codes</label>
+  <label><input type="checkbox" name="guardrail" value="server-policy">Server-side policy</label>
+  <label><input type="checkbox" name="guardrail" value="multisig">Multisig</label>
+ </div>
+ <label>Has an agent ever spent more than you intended, or tried to change its own limits?</label>
+ <div class="checks">
+  <label><input type="radio" name="incident" value="yes">Yes</label>
+  <label><input type="radio" name="incident" value="no">No</label>
+ </div>
+ <label for="incident-note">One line on what happened (optional; we ask before quoting)</label>
+ <input id="incident-note" name="incident-note" type="text">
+ <label>Stack</label>
+ <div class="checks">
+  <label><input type="checkbox" name="stack" value="sak">Solana Agent Kit</label>
+  <label><input type="checkbox" name="stack" value="eliza">ElizaOS</label>
+  <label><input type="checkbox" name="stack" value="mcp">MCP tools</label>
+  <label><input type="checkbox" name="stack" value="x402">x402</label>
+  <label><input type="checkbox" name="stack" value="langchain">LangChain</label>
+  <label><input type="checkbox" name="stack" value="custom">Custom</label>
+ </div>
+ <label>Willing to pilot on devnet?</label>
+ <div class="checks">
+  <label><input type="radio" name="pilot" value="yes">Yes</label>
+  <label><input type="radio" name="pilot" value="maybe">Maybe</label>
+  <label><input type="radio" name="pilot" value="mainnet-only">Mainnet only</label>
+ </div>
+ <label>Join the “raise your own limit” red-team challenge?</label>
+ <div class="checks">
+  <label><input type="radio" name="challenge" value="yes">Yes</label>
+  <label><input type="radio" name="challenge" value="no">No</label>
+ </div>
+ <label>Open to a 20-minute interview?</label>
+ <div class="checks">
+  <label><input type="radio" name="interview" value="yes">Yes</label>
+  <label><input type="radio" name="interview" value="no">No</label>
+ </div>
+ <label for="org">Name / org (optional)</label>
+ <input id="org" name="org" type="text" autocomplete="organization">
+ <label for="handle">X / GitHub (optional)</label>
+ <input id="handle" name="handle" type="text">
+ <button type="submit">Join the design-partner list</button>
+ <p class="fine">Submitting opens a prefilled email to the founder in your own
+ mail app — nothing is sent until you press send there, and no data is stored
+ by this page. Used only for Thaw Ticket updates and interview invites. No
+ sale of data, unsubscribe anytime. We report demand only as segmented
+ counts — never as customers or revenue.</p>
+ <p class="fine" id="form-status" role="status"></p>
+</form>
+<script>
+document.getElementById('waitlist').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var fd = new FormData(e.target), lines = [];
+  fd.forEach(function (v, k) { if (String(v).trim()) lines.push(k + ': ' + v); });
+  var subject = 'Thaw Ticket design-partner waitlist';
+  var body = 'Joining the Thaw Ticket design-partner list (devnet pilot).\n\n' + lines.join('\n');
+  document.getElementById('form-status').textContent =
+    'Opening your mail app with the prefilled email — press send there to join. If nothing opens, email ollymcbride4@gmail.com with subject "' + subject + '".';
+  window.location.href = 'mailto:ollymcbride4@gmail.com?subject=' +
+    encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+});
+</script>
+
+<footer>Thaw Ticket — built by a solo founder in Bristol, UK. Devnet demo, simulated
+settlement, no real funds. Mainnet gated on security audit. Pre-sprint build
+disclosed; sprint progress claimed only for in-sprint work.</footer>
+</div></body></html>

@@ -10,6 +10,14 @@ signed **Thaw Receipt** a merchant or auditor can verify without trusting us.
 > Colosseum Eternal (disclosed pre-existing work; sprint timer starts
 > 15 Mar 2027). Mainnet requires audit + explicit owner approval.
 
+[![Thaw Ticket 39-second real-UI demo: in-cap pay, freeze, self-thaw blocked, human thaw, receipt release, swap/replay rejected](https://thaw-ticket-ols-ols4.vercel.app/assets/thaw-demo-60s.gif)](https://thaw-ticket-ols-ols4.vercel.app/assets/thaw-demo-60s.mp4)
+
+39-second real-UI demo (captions burned in; devnet demo, simulated
+settlement, demo burner wallet, no real funds) —
+[MP4](https://thaw-ticket-ols-ols4.vercel.app/assets/thaw-demo-60s.mp4) ·
+[GIF](https://thaw-ticket-ols-ols4.vercel.app/assets/thaw-demo-60s.gif) ·
+[waitlist](https://thaw-ticket-ols-ols4.vercel.app/)
+
 ## Why
 Nov 2026 Cornell Tech/Yale research (I-HITL) found 9 of 10 frontier models
 raised their own spending caps by fetching the emailed approval code.
