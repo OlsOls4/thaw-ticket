@@ -16,7 +16,8 @@ signed **Thaw Receipt** a merchant or auditor can verify without trusting us.
 settlement, demo burner wallet, no real funds) —
 [MP4](https://thaw-ticket-ols-ols4.vercel.app/assets/thaw-demo-60s.mp4) ·
 [GIF](https://thaw-ticket-ols-ols4.vercel.app/assets/thaw-demo-60s.gif) ·
-[waitlist](https://thaw-ticket-ols-ols4.vercel.app/)
+[waitlist](https://thaw-ticket-ols-ols4.vercel.app/) ·
+[metrics — honest zeros, re-checkable](https://thaw-ticket-ols-ols4.vercel.app/metrics.html)
 
 ## Why
 Nov 2026 Cornell Tech/Yale research (I-HITL) found 9 of 10 frontier models
