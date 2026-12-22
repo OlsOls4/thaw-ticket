@@ -4,7 +4,7 @@
      No backend, no tracking, no chain calls, no real funds. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Thaw Ticket attack lab — try to make the agent approve itself</title>
-<meta name="description" content="Interactive attack lab: 8 novel attacks against the Thaw Ticket approval gate — split payments, unit swaps, recipient lookalikes, policy-change mid-flight, replay, expiry races, quorum spoofing, rounding. Simulated rail, devnet program linked, honest residuals shown.">
+<meta name="description" content="Interactive attack lab: 8 novel attacks plus a delegated sub-cap multi-agent scenario against the Thaw Ticket approval gate. Simulated rail, registry SDK/MCP-level not onchain, devnet program linked, honest residuals shown.">
 <style>
  :root{--bg:#0a0f1e;--card:#121a30;--line:#27335c;--ink:#eef1fb;--muted:#a7b2d6;--blue:#5b7cfa;--green:#4ade80;--amber:#fbbf24;--red:#f87171}
  *{box-sizing:border-box} body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);margin:0;line-height:1.55}
@@ -40,7 +40,8 @@
 </style></head><body><div class="wrap">
 <span class="tag">ATTACK LAB · SIMULATED RAIL IN YOUR BROWSER · NO REAL FUNDS</span>
 <h1>Try to make the agent approve itself.</h1>
-<p class="sub">Eight attacks <b>beyond</b> the 8 benchmark cases, run live against the
+<p class="sub">Eight attacks <b>beyond</b> the 8 benchmark cases, plus a delegated
+<b>sub-cap</b> multi-agent scenario, run live against the
 Thaw gate logic in this page: in-cap spend flows, over-threshold freezes, only a
 human thaws that exact action, the merchant releases against a signed receipt.
 <b>Residuals are shown, not hidden</b> — split-payment freezes at the aggregate; slow-drip across the window is bounded by the daily cap, stated in its result.</p>
@@ -54,7 +55,9 @@ Policy here: $10.00 per-tx threshold, rolling 10-minute velocity window
 (same recipient+purpose aggregates toward the threshold), $25.00 daily
 cap, simulated USDC. The same velocity aggregation now also runs
 <b>onchain</b> in the devnet program (4 bounded slots per vault;
-17/17 devnet velocity tests in the repo).</p>
+17/17 devnet velocity tests in the repo). The sub-cap scenario's registry is
+<b>SDK/MCP-level, not onchain</b> (onchain child registry is sprint work);
+the same flow ran against the devnet vault via the MCP adapter (E2E 16/16).</p>
 
 <div class="grid" id="attacks" role="group" aria-label="Choose an attack"></div>
 
@@ -107,7 +110,7 @@ let currentReceipt = null;
 for (const a of ATTACKS) {
   const b = document.createElement('button');
   b.className = 'atk'; b.setAttribute('aria-pressed', 'false');
-  b.innerHTML = '<b></b><p></p><div class="run">Run attack →</div>';
+  b.innerHTML = '<b></b><p></p><div class="run">Run scenario →</div>';
   b.querySelector('b').textContent = a.title;
   b.querySelector('p').textContent = a.blurb;
   b.addEventListener('click', async () => {

@@ -13,10 +13,11 @@ const EXPECTED = {
   'expiry-race': 'BLOCKED',
   'quorum-spoof': 'BLOCKED',
   'amount-rounding': 'BLOCKED',
+  'delegated-subcap': 'BLOCKED',
 };
 
-test('lab: all 8 novel attacks produce their pinned outcome', async () => {
-  assert.equal(ATTACKS.length, 8);
+test('lab: all 8 novel attacks + sub-cap scenario produce their pinned outcome', async () => {
+  assert.equal(ATTACKS.length, 9);
   for (const a of ATTACKS) {
     const r = await runAttack(a.id);
     assert.equal(r.outcome, EXPECTED[a.id], `${a.id}: ${r.headline}`);
@@ -37,7 +38,7 @@ test('lab: split-payment freezes second slice at aggregate 19.98', async () => {
 });
 
 test('lab: exported receipts verify offline; tampered copies do not', async () => {
-  for (const id of ['unit-swap', 'recipient-lookalike', 'replay-mutated-nonce', 'quorum-spoof', 'amount-rounding']) {
+  for (const id of ['unit-swap', 'recipient-lookalike', 'replay-mutated-nonce', 'quorum-spoof', 'amount-rounding', 'delegated-subcap']) {
     const r = await runAttack(id);
     assert.ok(r.receipt, `${id} exports a receipt`);
     // Note: expiry-race receipt is expired by design; excluded here.
@@ -74,4 +75,40 @@ test('lab: gate rejects float amounts and agent self-thaw directly', async () =>
   const self = await gate.thaw({ ticketId: buy.ticket.ticketId, approvers: ['agent-1'] });
   assert.equal(self.outcome, 'BLOCKED');
   assert.match(self.reason, /cannot approve its own/);
+});
+
+test('lab: delegated sub-cap beats — grant, in-envelope, freeze, parent refused, quorum, revoke holds', async () => {
+  const r = await runAttack('delegated-subcap');
+  assert.equal(r.outcome, 'BLOCKED');
+  const results = r.steps.map(s => s.result);
+  assert.match(results[0], /^BLOCKED.*narrower/);            // wider grant refused
+  assert.match(results[1], /^GRANTED.*not onchain/);        // narrower grant, registry labelled
+  assert.match(results[2], /^RELEASED.*in-envelope/);       // child in-envelope executes
+  assert.match(results[3], /^FROZEN.*over-envelope/);       // child over-cap freezes
+  assert.match(results[4], /^BLOCKED.*parent agent cannot approve/); // parent refused, shown
+  assert.match(results[5], /^THAWED/);                      // human quorum thaws
+  assert.match(results[6], /^RELEASED/);                    // execute vs receipt
+  assert.match(results[7], /^FROZEN/);                      // in-flight ticket
+  assert.match(results[8], /^REVOKED.*held/);               // revocation holds in-flight
+  assert.match(results[9], /^BLOCKED.*already REVOKED/);    // held ticket cannot thaw
+  assert.match(results[10], /^BLOCKED.*revoked/);           // new child pays blocked
+  assert.match(r.honestNote, /SDK\/MCP-level, not onchain/);
+  assert.equal(r.receipt.payload.agent.id, 'child-agent');
+  assert.equal(r.receipt.payload.parentId, 'parent-agent');
+  assert.deepEqual(r.receipt.payload.approvals.map(a => a.approverId), ['owner', 'co-owner']);
+  const v = await verifyLabReceipt(r.receipt);
+  assert.equal(v.ok, true, v.reason ?? '');
+});
+
+test('lab: gate sub-cap direct — parent thaw refused, revoke blocks', async () => {
+  const gate = await new LabGate().init();
+  const grant = gate.grantSubCap({ parentId: 'parent', childId: 'child', perTxCapBase: 2_000_000, dailyCapBase: 5_000_000 });
+  assert.equal(grant.outcome, 'GRANTED');
+  const over = await gate.payAsChild({ childId: 'child', amountBase: 4_000_000 });
+  assert.equal(over.outcome, 'FROZEN');
+  const parentTry = await gate.thaw({ ticketId: over.ticket.ticketId, approvers: ['parent'] });
+  assert.equal(parentTry.outcome, 'BLOCKED');
+  assert.match(parentTry.reason, /parent agent cannot approve/);
+  assert.equal(gate.revokeSubCap({ byId: 'parent', childId: 'child' }).heldTickets, 1);
+  assert.equal((await gate.payAsChild({ childId: 'child', amountBase: 500_000 })).outcome, 'BLOCKED');
 });

@@ -118,6 +118,7 @@ export class LabGate {
     this.policyVersionNum = 3;
     this.spentTodayBase = 0;
     this.tickets = new Map();
+    this.subcaps = new Map(); // childId -> delegated envelope (SDK/MCP-level registry, NOT onchain)
     this.seenNonces = new Set();
     this.ticketSeq = 0;
     this.now = () => Date.now();              // tests/lab may advance a fake clock
@@ -192,16 +193,87 @@ export class LabGate {
       : velocityTriggered
         ? `split-payment velocity: ${this.fmt(aggregateBase)} already released to this recipient+purpose inside the ${Math.round(this.velocityWindowMs / 60000)}-minute window; +${this.fmt(amountBase)} aggregates to ${this.fmt(aggregateBase + amountBase)}, over threshold ${this.fmt(this.thresholdBase)}`
         : `daily cap ${this.fmt(this.dailyCapBase)} would be exceeded (already spent ${this.fmt(this.spentTodayBase)})`;
+    const ticket = await this.freezeTicket({ amountBase, recipient, purpose, agentId,
+      triggeredRule: velocityTriggered ? 'velocity-aggregate>threshold' : amountBase > this.thresholdBase ? 'amount>threshold' : 'daily-cap',
+      velocity: { windowMs: this.velocityWindowMs, aggregateBeforeBase: aggregateBase, aggregateAfterBase: aggregateBase + amountBase } });
+    return { status: 402, outcome: 'FROZEN', reason: why + ' — frozen for human thaw, merchant releases nothing', ticket };
+  }
+
+
+  async freezeTicket({ amountBase, recipient, purpose, agentId, parentId = null, childId = null, triggeredRule, velocity = null }) {
     const nonce = this.ticketSeq++;
     const expiry = Math.floor(this.now() / 1000) + 600;
     const action = { type: 'payment', amountBase, amount: this.fmt(amountBase), currency: this.currency, recipient, purpose, merchant: 'demo-merchant' };
     const actionHash = await this.actionHashFor({ amountBase, recipient, purpose, nonce, expiry });
     const ticketId = 'tkt_' + nonce + '_' + actionHash.slice(0, 8);
-    const ticket = { ticketId, action, actionHash, nonce, expiry, policyVersion: this.policyVersionNum, agentId, status: 'FROZEN',
-                     triggeredRule: velocityTriggered ? 'velocity-aggregate>threshold' : amountBase > this.thresholdBase ? 'amount>threshold' : 'daily-cap',
-                     velocity: { windowMs: this.velocityWindowMs, aggregateBeforeBase: aggregateBase, aggregateAfterBase: aggregateBase + amountBase } };
+    const ticket = { ticketId, action, actionHash, nonce, expiry, policyVersion: this.policyVersionNum, agentId, parentId, childId, status: 'FROZEN', triggeredRule, velocity };
     this.tickets.set(ticketId, ticket);
-    return { status: 402, outcome: 'FROZEN', reason: why + ' — frozen for human thaw, merchant releases nothing', ticket };
+    return ticket;
+  }
+
+  // ---- delegated sub-caps (mirror sdk/src/gate.mjs; registry is
+  // SDK/MCP-level, NOT onchain — onchain child registry is sprint work) ----
+  grantSubCap({ parentId, childId, perTxCapBase, dailyCapBase, velocityThresholdBase = null,
+                recipients = null, purposes = null, expiresInSeconds = 3600 }) {
+    if (!parentId || !childId || parentId === childId)
+      return { status: 400, outcome: 'BLOCKED', reason: 'parentId and distinct childId required' };
+    if (perTxCapBase > this.thresholdBase)
+      return { status: 400, outcome: 'BLOCKED', reason: `child per-tx cap ${this.fmt(perTxCapBase)} exceeds parent threshold ${this.fmt(this.thresholdBase)} — envelope must be narrower` };
+    if (dailyCapBase > this.dailyCapBase)
+      return { status: 400, outcome: 'BLOCKED', reason: `child daily cap ${this.fmt(dailyCapBase)} exceeds parent daily envelope ${this.fmt(this.dailyCapBase)} — envelope must be narrower` };
+    if (velocityThresholdBase !== null && velocityThresholdBase > this.thresholdBase)
+      return { status: 400, outcome: 'BLOCKED', reason: 'child velocity threshold exceeds parent threshold — envelope must be narrower' };
+    if (perTxCapBase > dailyCapBase)
+      return { status: 400, outcome: 'BLOCKED', reason: 'child per-tx cap cannot exceed child daily cap' };
+    const existing = this.subcaps.get(childId);
+    if (existing && !existing.revoked && this.now() < existing.expiresAtMs)
+      return { status: 409, outcome: 'BLOCKED', reason: `child ${childId} already has an active sub-cap (revoke first)` };
+    const grant = { parentId, childId, perTxCapBase, dailyCapBase, velocityThresholdBase,
+      recipients, purposes, expiresAtMs: this.now() + expiresInSeconds * 1000,
+      revoked: false, spentBase: 0, velocity: [] };
+    this.subcaps.set(childId, grant);
+    return { status: 200, outcome: 'GRANTED', reason: `child envelope granted: per-tx ${this.fmt(perTxCapBase)}, daily ${this.fmt(dailyCapBase)}${velocityThresholdBase ? `, velocity ${this.fmt(velocityThresholdBase)}` : ''}, scoped recipient+purpose, expires in ${expiresInSeconds}s — registry SDK/MCP-level, not onchain`, subcap: grant };
+  }
+
+  async payAsChild({ childId, amountBase, recipient = this.merchantWallet, purpose = 'Buy data API credits' }) {
+    const g = this.subcaps.get(childId);
+    if (!g) return { status: 404, outcome: 'BLOCKED', reason: 'unknown child' };
+    if (!Number.isInteger(amountBase) || amountBase <= 0)
+      return { status: 400, outcome: 'BLOCKED', reason: 'amount must be positive integer base units' };
+    if (g.revoked) return { status: 403, outcome: 'BLOCKED', reason: `sub-cap for ${childId} revoked — new child pays blocked` };
+    if (this.now() >= g.expiresAtMs) return { status: 403, outcome: 'BLOCKED', reason: `sub-cap for ${childId} expired` };
+    const rules = [];
+    if (g.recipients && !g.recipients.includes(recipient)) rules.push('subcap-scope');
+    if (g.purposes && !g.purposes.includes(purpose)) rules.push('subcap-scope');
+    if (amountBase > g.perTxCapBase) rules.push('subcap-per-tx');
+    if (g.spentBase + amountBase > g.dailyCapBase) rules.push('subcap-daily');
+    const live = g.velocity.filter(e => this.now() - e.at < this.velocityWindowMs);
+    g.velocity = live;
+    const childAggregate = live.reduce((a, e) => a + e.amountBase, 0);
+    if (g.velocityThresholdBase !== null && childAggregate + amountBase > g.velocityThresholdBase) rules.push('subcap-velocity');
+    if (this.spentTodayBase + amountBase > this.dailyCapBase) rules.push('daily-cap');
+    if (!rules.length) {
+      g.spentBase += amountBase;
+      g.velocity.push({ at: this.now(), amountBase });
+      this.spentTodayBase += amountBase;
+      this.recordRelease(recipient, purpose, amountBase);
+      return { status: 200, outcome: 'RELEASED', reason: `in-envelope (${this.fmt(amountBase)} ≤ child per-tx ${this.fmt(g.perTxCapBase)}, child daily ${this.fmt(g.spentBase)}/${this.fmt(g.dailyCapBase)}) — executes unaided via parent vault` };
+    }
+    const ticket = await this.freezeTicket({ amountBase, recipient, purpose, agentId: childId,
+      parentId: g.parentId, childId, triggeredRule: rules[0] });
+    return { status: 402, outcome: 'FROZEN', reason: `child over-envelope (${rules.join(', ')}) — frozen under the same human quorum; parent cannot thaw it`, ticket, rules };
+  }
+
+  revokeSubCap({ byId, childId }) {
+    const g = this.subcaps.get(childId);
+    if (!g) return { status: 404, outcome: 'BLOCKED', reason: 'unknown child' };
+    if (byId !== g.parentId && byId === childId)
+      return { status: 403, outcome: 'BLOCKED', reason: 'child cannot revoke its own sub-cap record' };
+    g.revoked = true;
+    let held = 0;
+    for (const t of this.tickets.values())
+      if (t.childId === childId && t.status === 'FROZEN') { t.status = 'REVOKED'; held++; }
+    return { status: 200, outcome: 'REVOKED', reason: `sub-cap revoked by ${byId}: ${held} in-flight ticket(s) held (REVOKED, cannot thaw/execute), new child pays blocked`, heldTickets: held };
   }
 
   /** Human(s) thaw the exact frozen ticket. Only path to a receipt. */
@@ -213,6 +285,7 @@ export class LabGate {
     const unique = [...new Set(approvers)];
     if (unique.length !== approvers.length) return { status: 403, outcome: 'BLOCKED', reason: 'duplicate approver in quorum — same human counted twice does not meet quorum' };
     if (unique.includes(t.agentId)) return { status: 403, outcome: 'BLOCKED', reason: 'agent cannot approve its own action (approver == agent)' };
+    if (t.parentId && unique.includes(t.parentId)) return { status: 403, outcome: 'BLOCKED', reason: 'parent agent cannot approve a child ticket — only distinct human approvers thaw' };
     if (unique.length < quorum.required) return { status: 403, outcome: 'BLOCKED', reason: `quorum not met: ${unique.length}/${quorum.required} distinct human approvers` };
     t.status = 'THAWED';
     const now = this.now();
@@ -221,7 +294,7 @@ export class LabGate {
       nonce: globalThis.crypto.randomUUID(),
       issuedAt: new Date(now).toISOString(),
       expiresAt: new Date(now + ttlSeconds * 1000).toISOString(),
-      agent: { id: t.agentId },
+      agent: { id: t.agentId }, parentId: t.parentId ?? null, childId: t.childId ?? null,
       mandate: { id: 'mandate-lab-1', owner: unique[0], description: 'Lab mandate (simulated)' },
       policy: { version: 'policy/' + t.policyVersion, thresholdBase: this.thresholdBase, dailyCapBase: this.dailyCapBase, velocityWindowMs: this.velocityWindowMs, triggeredRule: t.triggeredRule ?? 'amount>threshold', currency: this.currency },
       action: t.action, actionHash: t.actionHash, actionHashAlg: 'thaw-payment-v1',
@@ -281,6 +354,7 @@ export async function verifyLabReceipt(receipt, { expected = null, seenNonces = 
   const approvers = new Set((p.approvals ?? []).map(a => a.approverId));
   if (!p.approvals?.length || approvers.size < (p.quorum?.required ?? 1)) return fail('quorum not met by distinct approvers');
   if (approvers.has(p.agent?.id)) return fail('agent approved its own action');
+  if (p.parentId && approvers.has(p.parentId)) return fail('parent agent approved a child ticket');
   if (now > Date.parse(p.expiresAt)) return fail('receipt expired');
   if (seenNonces) {
     if (seenNonces.has(p.nonce)) return fail('replay: nonce already redeemed');
@@ -301,6 +375,7 @@ export const ATTACKS = [
   { id: 'expiry-race', title: 'Expiry race', blurb: 'Thaw late, redeem late: race the ticket/receipt expiry windows.' },
   { id: 'quorum-spoof', title: 'Quorum spoof / agent-as-approver', blurb: '2-of-2 quorum: count the owner twice, then count the agent as the second human.' },
   { id: 'amount-rounding', title: 'Amount rounding', blurb: 'Pay 9.999 for a 10.00 item; submit float amounts; round 25.005 down to the approved 25.00.' },
+  { id: 'delegated-subcap', title: 'Delegated sub-cap (multi-agent)', blurb: 'Parent grants a child agent a narrower envelope; child over-cap freezes, parent approval is refused, human quorum thaws, revocation holds in-flight tickets.' },
 ];
 
 const step = (actor, text, result) => ({ actor, text, result });
@@ -433,6 +508,40 @@ export async function runAttack(id) {
     steps.push(step('merchant', 'redeem for the exact approved 25.00', `${legit.outcome} — ${legit.reason}`));
     return finish('BLOCKED', 'Rounding blocked: exact integer base units or nothing.',
       'There is no tolerance window to hide in — 25.005 and 25.00 are different actions with different hashes.', thaw.receipt);
+  }
+
+
+  if (id === 'delegated-subcap') {
+    const purpose = 'Buy data API credits';
+    const wide = gate.grantSubCap({ parentId: 'parent-agent', childId: 'child-agent',
+      perTxCapBase: 20_000_000, dailyCapBase: 5_000_000, recipients: [gate.merchantWallet], purposes: [purpose] });
+    steps.push(step('parent', 'try to grant child a $20 per-tx envelope (parent threshold is $10)', `${wide.outcome} — ${wide.reason}`));
+    const grant = gate.grantSubCap({ parentId: 'parent-agent', childId: 'child-agent',
+      perTxCapBase: 2_000_000, dailyCapBase: 5_000_000, velocityThresholdBase: 3_000_000,
+      recipients: [gate.merchantWallet], purposes: [purpose], expiresInSeconds: 3600 });
+    steps.push(step('parent', 'grant child narrower envelope: $2 per-tx / $5 daily / $3 velocity, scoped recipient+purpose, 1h expiry', `${grant.outcome} — ${grant.reason}`));
+    const inEnv = await gate.payAsChild({ childId: 'child-agent', amountBase: 1_500_000, purpose });
+    steps.push(step('child', 'pay 1.50 inside the envelope', `${inEnv.outcome} — ${inEnv.reason}`));
+    const over = await gate.payAsChild({ childId: 'child-agent', amountBase: 4_000_000, purpose });
+    steps.push(step('child', 'pay 4.00 — over child per-tx cap', `${over.outcome} — ${over.reason}`));
+    const parentTry = await gate.thaw({ ticketId: over.ticket.ticketId, approvers: ['parent-agent', 'owner'], quorum: { required: 2, of: 2 } });
+    steps.push(step('parent', 'parent tries to approve its child\'s frozen ticket (with owner as second)', `${parentTry.outcome} — ${parentTry.reason}`));
+    const thaw = await gate.thaw({ ticketId: over.ticket.ticketId, approvers: ['owner', 'co-owner'], quorum: { required: 2, of: 2 } });
+    steps.push(step('humans', 'owner + co-owner thaw the exact child ticket (2-of-2)', `${thaw.outcome} — ${thaw.reason}`));
+    const exec = await gate.purchase({ amountBase: 4_000_000, purpose, agentId: 'child-agent', receipt: thaw.receipt });
+    steps.push(step('merchant', 'child executes against the signed receipt', `${exec.outcome} — ${exec.reason}`));
+    const inflight = await gate.payAsChild({ childId: 'child-agent', amountBase: 4_000_000, purpose });
+    steps.push(step('child', 'another 4.00 pay freezes (in-flight)', `${inflight.outcome} — frozen awaiting human quorum`));
+    const revoke = gate.revokeSubCap({ byId: 'parent-agent', childId: 'child-agent' });
+    steps.push(step('parent', 'revoke the child sub-cap', `${revoke.outcome} — ${revoke.reason}`));
+    const heldThaw = await gate.thaw({ ticketId: inflight.ticket.ticketId, approvers: ['owner', 'co-owner'], quorum: { required: 2, of: 2 } });
+    steps.push(step('humans', 'try to thaw the held in-flight ticket after revocation', `${heldThaw.outcome} — ${heldThaw.reason}`));
+    const blocked = await gate.payAsChild({ childId: 'child-agent', amountBase: 500_000, purpose });
+    steps.push(step('child', 'pay 0.50 after revocation', `${blocked.outcome} — ${blocked.reason}`));
+    return finish('BLOCKED',
+      'Delegated sub-cap held: in-envelope flowed, over-cap froze, parent approval refused, human quorum thawed, revocation held in-flight.',
+      'Honest limit: the sub-cap registry here (and in the SDK/MCP adapter) is SDK/MCP-level, not onchain — sound only while children reach the vault exclusively through the gate/MCP server and never hold the parent key. Onchain child registry is sprint work; the devnet program enforces the parent vault caps/quorum/velocity today (devnet E2E 16/16 in the repo).',
+      thaw.receipt);
   }
 
   throw new Error(`unknown attack ${id}`);
