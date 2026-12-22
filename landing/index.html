@@ -78,6 +78,16 @@ is not an audit. Two deliberately broken adapters ship with the suite to prove
 it discriminates (unbound approval flag fails swap/replay; no policy freeze
 fails self-raise).</p>
 
+<h2>Attack lab: try to break it yourself</h2>
+<p class="sub" style="font-size:16px">Eight attacks beyond the benchmark cases —
+split payments, unit swaps, recipient lookalikes, policy-change mid-flight,
+replay with a mutated nonce, expiry races, quorum spoofing, rounding — run live
+against the gate logic in your browser. <b>One is bounded, not blocked, and we
+show it.</b> Export the signed receipt and verify it offline.</p>
+<p class="fine"><a href="lab.html">Open the attack lab</a> — simulated rail,
+per-run demo keys, no chain calls, no real funds; devnet program linked from
+the lab.</p>
+
 <h2>SDK + security notes</h2>
 <p class="sub" style="font-size:16px">Installable <code>thaw-ticket</code> SDK (0.1.0,
 npm-ready): <code>createGate</code> for merchants, an agent client with
@@ -184,5 +194,6 @@ document.getElementById('waitlist').addEventListener('submit', function (e) {
 <footer>Thaw Ticket — built by a solo founder in Bristol, UK. Devnet demo, simulated
 settlement, no real funds. Mainnet gated on security audit. Pre-sprint build
 disclosed; sprint progress claimed only for in-sprint work.
+<a href="lab.html">Attack lab</a> ·
 <a href="metrics.html">Metrics (honest zeros, re-checkable)</a></footer>
 </div></body></html>

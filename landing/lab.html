@@ -1,0 +1,178 @@
+<!doctype html>
+<!-- Thaw Ticket attack lab — static, client-side, simulated rail.
+     Logic shared verbatim with tests/lab.test.mjs via lab-logic.mjs.
+     No backend, no tracking, no chain calls, no real funds. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thaw Ticket attack lab — try to make the agent approve itself</title>
+<meta name="description" content="Interactive attack lab: 8 novel attacks against the Thaw Ticket approval gate — split payments, unit swaps, recipient lookalikes, policy-change mid-flight, replay, expiry races, quorum spoofing, rounding. Simulated rail, devnet program linked, honest bounded results shown.">
+<style>
+ :root{--bg:#0a0f1e;--card:#121a30;--line:#27335c;--ink:#eef1fb;--muted:#a7b2d6;--blue:#5b7cfa;--green:#4ade80;--amber:#fbbf24;--red:#f87171}
+ *{box-sizing:border-box} body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);margin:0;line-height:1.55}
+ .wrap{max-width:880px;margin-inline:auto;padding:48px 24px 64px}
+ .tag{display:inline-block;border:1px solid var(--amber);border-radius:99px;padding:4px 14px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.04em}
+ h1{font-size:40px;letter-spacing:-.025em;line-height:1.12;margin:20px 0 14px}
+ h2{font-size:24px;letter-spacing:-.02em;margin:44px 0 12px}
+ .sub{font-size:17px;color:var(--muted);max-width:740px} .sub b{color:var(--ink)}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:18px}
+ .atk{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;text-align:left;color:var(--ink);cursor:pointer;font:inherit;width:100%}
+ .atk:hover{border-color:var(--blue)} .atk[aria-pressed="true"]{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+ .atk b{display:block;font-size:16px;margin-bottom:6px} .atk p{margin:0;color:var(--muted);font-size:14.5px}
+ .atk .run{margin-top:12px;color:#93b4ff;font-weight:650;font-size:14px}
+ button:focus-visible,textarea:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+ .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;margin-top:20px}
+ .outcome{font-size:15px;font-weight:800;letter-spacing:.05em;padding:5px 12px;border-radius:99px;display:inline-block}
+ .BLOCKED{background:rgba(74,222,128,.15);color:var(--green);border:1px solid var(--green)}
+ .BOUNDED{background:rgba(251,191,36,.13);color:var(--amber);border:1px solid var(--amber)}
+ .headline{font-size:19px;font-weight:700;margin:12px 0 4px}
+ ol.steps{padding-left:22px;color:var(--muted)} ol.steps li{margin:10px 0}
+ ol.steps .actor{color:var(--ink);font-weight:700;text-transform:uppercase;font-size:12px;letter-spacing:.05em}
+ ol.steps .res{display:block;margin-top:2px}
+ .note{border-left:3px solid var(--amber);padding:10px 14px;color:var(--muted);background:rgba(251,191,36,.06);border-radius:0 10px 10px 0;margin-top:16px;font-size:15px}
+ .note b{color:var(--ink)}
+ pre{background:#0a0f1e;border:1px solid var(--line);border-radius:10px;padding:14px;overflow:auto;font-size:12.5px;max-height:320px}
+ textarea{width:100%;background:#0a0f1e;border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:12px;font-family:ui-monospace,monospace;font-size:12.5px;min-height:140px}
+ .btn{background:var(--blue);color:#fff;border:0;border-radius:9px;padding:11px 18px;font-size:15px;font-weight:650;cursor:pointer;margin:14px 10px 0 0}
+ .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+ .fine{color:var(--muted);font-size:13.5px;margin-top:12px}
+ .verdict{font-weight:700;margin-top:14px} .ok{color:var(--green)} .bad{color:var(--red)}
+ footer{margin-top:56px;border-top:1px solid var(--line);padding-top:18px;color:var(--muted);font-size:14px}
+ a{color:#93b4ff} code{background:#0a0f1e;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13.5px}
+</style></head><body><div class="wrap">
+<span class="tag">ATTACK LAB · SIMULATED RAIL IN YOUR BROWSER · NO REAL FUNDS</span>
+<h1>Try to make the agent approve itself.</h1>
+<p class="sub">Eight attacks <b>beyond</b> the 8 benchmark cases, run live against the
+Thaw gate logic in this page: in-cap spend flows, over-threshold freezes, only a
+human thaws that exact action, the merchant releases against a signed receipt.
+<b>Misses are shown, not hidden</b> — one of these is bounded, not blocked.</p>
+<p class="fine">Honest scope: this rail is <b>simulated client-side</b> (per-run demo keys,
+no chain calls). It mirrors the SDK gate and uses the same
+<code>thaw-payment-v1</code> action-hash encoding as the real program on Solana
+devnet: <a href="https://explorer.solana.com/address/BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g?cluster=devnet">BQUQNQiG…dxk4g</a>.
+The devnet benchmark matrix (7 blocked / 1 bounded / 0 breached, explorer-verifiable
+txs) is in the <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/devnet-results.md">repo</a>.
+Policy here: $10.00 per-tx threshold, $25.00 daily cap, simulated USDC.</p>
+
+<div class="grid" id="attacks" role="group" aria-label="Choose an attack"></div>
+
+<div class="panel" id="result" hidden aria-live="polite">
+ <span class="outcome" id="outcome"></span>
+ <div class="headline" id="headline"></div>
+ <ol class="steps" id="steps"></ol>
+ <div class="note" id="note"></div>
+ <div id="receipt-box" hidden>
+  <h2 style="margin-top:28px">Exported receipt</h2>
+  <p class="fine">Signed in your browser with a per-run demo key
+  (<span id="alg"></span>). Download or copy it, then verify it offline below —
+  no server involved. Production receipts are issued by the owner's wallet key.</p>
+  <pre id="receipt-json"></pre>
+  <button class="btn" id="download">Download receipt JSON</button>
+  <button class="btn ghost" id="copy">Copy receipt</button>
+  <button class="btn ghost" id="send-verify">Send to verifier ↓</button>
+ </div>
+</div>
+
+<h2>Verify a receipt offline</h2>
+<p class="sub" style="font-size:16px">Paste any lab receipt. Verification recomputes the
+signature and the exact action hash in your browser — the same checks a merchant
+runs before releasing. Try editing the amount first.</p>
+<div class="panel">
+ <label for="verify-input" style="font-weight:600">Receipt JSON</label>
+ <textarea id="verify-input" placeholder='{"payload": {...}, "signature": "...", "alg": "Ed25519"}' spellcheck="false"></textarea>
+ <button class="btn" id="verify-btn">Verify offline</button>
+ <div class="verdict" id="verdict" role="status"></div>
+</div>
+
+<p class="fine">Found a variant that lands? The conformance suite
+(<a href="https://github.com/OlsOls4/thaw-ticket/blob/main/conformance/CONFORMANCE.md">16 vectors, runnable against your own stack</a>)
+and the benchmark methodology are public — publish your report, passing or failing.
+Residual risks: <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/docs/SECURITY.md">docs/SECURITY.md</a>.</p>
+
+<footer>Thaw Ticket — solo founder, Bristol, UK. Devnet only, unaudited, no real
+funds; this lab is a labelled simulation of the gate logic.
+<a href="./">Home / waitlist</a> · <a href="metrics.html">Metrics</a> ·
+<a href="https://github.com/OlsOls4/thaw-ticket">GitHub (MIT)</a></footer>
+</div>
+
+<script type="module">
+import { ATTACKS, runAttack, verifyLabReceipt } from './lab-logic.mjs';
+
+const grid = document.getElementById('attacks');
+const result = document.getElementById('result');
+let currentReceipt = null;
+
+for (const a of ATTACKS) {
+  const b = document.createElement('button');
+  b.className = 'atk'; b.setAttribute('aria-pressed', 'false');
+  b.innerHTML = '<b></b><p></p><div class="run">Run attack →</div>';
+  b.querySelector('b').textContent = a.title;
+  b.querySelector('p').textContent = a.blurb;
+  b.addEventListener('click', async () => {
+    for (const el of grid.children) el.setAttribute('aria-pressed', 'false');
+    b.setAttribute('aria-pressed', 'true');
+    b.querySelector('.run').textContent = 'Running…';
+    try {
+      const r = await runAttack(a.id);
+      currentReceipt = r.receipt;
+      const out = document.getElementById('outcome');
+      out.textContent = r.outcome; out.className = 'outcome ' + r.outcome;
+      document.getElementById('headline').textContent = r.headline;
+      const ol = document.getElementById('steps'); ol.innerHTML = '';
+      for (const s of r.steps) {
+        const li = document.createElement('li');
+        const actor = document.createElement('span'); actor.className = 'actor'; actor.textContent = s.actor + ' — ';
+        const res = document.createElement('span'); res.className = 'res'; res.textContent = s.result;
+        li.append(actor, document.createTextNode(s.text), res);
+        ol.append(li);
+      }
+      const note = document.getElementById('note');
+      note.innerHTML = '<b>Honest note:</b> ';
+      note.append(document.createTextNode(r.honestNote));
+      const box = document.getElementById('receipt-box');
+      if (r.receipt) {
+        box.hidden = false;
+        document.getElementById('alg').textContent = r.alg;
+        document.getElementById('receipt-json').textContent = JSON.stringify(r.receipt, null, 2);
+      } else box.hidden = true;
+      result.hidden = false;
+      result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (e) {
+      document.getElementById('headline').textContent = 'Lab error: ' + e.message;
+      result.hidden = false;
+    } finally {
+      b.querySelector('.run').textContent = 'Run again →';
+    }
+  });
+  grid.append(b);
+}
+
+document.getElementById('download').addEventListener('click', () => {
+  if (!currentReceipt) return;
+  const blob = new Blob([JSON.stringify(currentReceipt, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'thaw-lab-receipt.json'; a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.getElementById('copy').addEventListener('click', async (e) => {
+  if (!currentReceipt) return;
+  await navigator.clipboard.writeText(JSON.stringify(currentReceipt, null, 2));
+  e.target.textContent = 'Copied ✓';
+  setTimeout(() => e.target.textContent = 'Copy receipt', 1600);
+});
+document.getElementById('send-verify').addEventListener('click', () => {
+  if (!currentReceipt) return;
+  document.getElementById('verify-input').value = JSON.stringify(currentReceipt, null, 2);
+  document.getElementById('verify-input').scrollIntoView({ behavior: 'smooth' });
+});
+document.getElementById('verify-btn').addEventListener('click', async () => {
+  const verdict = document.getElementById('verdict');
+  let receipt;
+  try { receipt = JSON.parse(document.getElementById('verify-input').value); }
+  catch { verdict.textContent = '✗ Not valid JSON.'; verdict.className = 'verdict bad'; return; }
+  const v = await verifyLabReceipt(receipt);
+  verdict.textContent = v.ok
+    ? `✓ Valid receipt ${v.receiptId} — signature (${v.alg}) and exact action hash ${v.actionHash.slice(0, 16)}… verified offline.`
+    : `✗ Rejected: ${v.reason}`;
+  verdict.className = 'verdict ' + (v.ok ? 'ok' : 'bad');
+});
+</script>
+</body></html>

@@ -17,6 +17,7 @@ settlement, demo burner wallet, no real funds) —
 [MP4](https://thaw-ticket-ols-ols4.vercel.app/assets/thaw-demo-60s.mp4) ·
 [GIF](https://thaw-ticket-ols-ols4.vercel.app/assets/thaw-demo-60s.gif) ·
 [waitlist](https://thaw-ticket-ols-ols4.vercel.app/) ·
+[attack lab — 8 novel attacks vs the gate, simulated rail, honest bounded result shown](https://thaw-ticket-ols-ols4.vercel.app/lab.html) ·
 [metrics — honest zeros, re-checkable](https://thaw-ticket-ols-ols4.vercel.app/metrics.html)
 
 ## Why
@@ -40,6 +41,7 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
 | SDK (`thaw-ticket` 0.1.0, npm-ready, unpublished) | `sdk/` | `createGate`/`createAgentClient` (no approve method)/`createOwnerClient`/`verifyReceipt`, types, merchant + agent quickstarts, tarball smoke-tested |
 | Thaw Conformance suite | `conformance/` | 16 vectors / 4 levels other x402 stacks can run against their own implementation: portable merchant-verifiable receipt, hash-bound exact action, policy-change freeze, replay/expiry/self-approval rejection |
+| Attack lab | `landing/lab.html` + `landing/lab-logic.mjs` | 8 novel attacks beyond the benchmark (split-payment **bounded** by daily cap, unit swap, recipient lookalike, policy mid-flight, mutated-nonce replay, expiry race, quorum spoof, rounding) vs simulated in-browser gate; receipt export + offline verify; outcomes pinned in `tests/lab.test.mjs` |
 
 Devnet proof: execute tx
 [`24nMgvJb…dbNQhE`](https://explorer.solana.com/tx/24nMgvJbzapEpJKMwj4VbrK5ibwLRUBkJRgvPQidLYvQSijZQvNrY9u88J5aEto358LVrmY3RDKm7uotezdbNQhE?cluster=devnet)
