@@ -1,44 +1,66 @@
 #!/usr/bin/env node
 // Thaw Ticket MCP server (stdio, JSON-RPC 2.0, zero MCP-SDK dependency).
-// Agent-side tools only: pay in-cap, propose (freeze) over-cap, check ticket,
-// execute after human thaw, read policy, verify receipt.
+// Agent-side tools only: pay in-cap, propose (freeze) over-cap / velocity /
+// policy / quorum / velocity-param changes, check ticket, execute/apply
+// after human thaw, read policy, verify receipt.
 // There is deliberately NO approve/thaw tool: approval happens outside the
-// agent's session, by the human owner — that is the product.
+// agent's session, by human approvers (see owner.mjs, a separate CLI that
+// must never share the agent's environment) — that is the product.
 // Config (env): THAW_DEMO=1 for labelled in-memory demo; otherwise
 // THAW_VAULT, THAW_MINT, THAW_AGENT_KEYPAIR (path), optional THAW_RPC_URL
-// (default devnet), THAW_PROGRAM_ID, THAW_ISSUER_PRIVATE_KEY_PEM (path).
+// (default devnet), THAW_PROGRAM_ID, THAW_ISSUER_PRIVATE_KEY_PEM (path,
+// receipt signing), THAW_ISSUER_PUBLIC_KEY_PEM (path, receipt verify).
 import { createInterface } from 'node:readline';
+import { readFileSync } from 'node:fs';
 import { ThawClient, toBaseUnits } from '../../thaw-client.mjs';
 import { DemoBackend } from './demo-backend.mjs';
 
 const backend = process.env.THAW_DEMO === '1' ? new DemoBackend() : ThawClient.fromEnv();
 const amount = (a) => a.amountBaseUnits ?? String(toBaseUnits(a.amount, a.decimals ?? 6));
+const issuerPublicKeyPem = process.env.THAW_ISSUER_PUBLIC_KEY_PEM
+  ? readFileSync(process.env.THAW_ISSUER_PUBLIC_KEY_PEM, 'utf8') : undefined;
 
 export const TOOLS = [
-  { name: 'thaw_policy', description: 'Read the vault policy: per-tx/daily caps (base units), spent, paused, allowlist, policy version. Devnet.',
+  { name: 'thaw_policy', description: 'Read the vault policy: per-tx/daily caps, velocity window/threshold, approvers/quorum, spent, paused, allowlist, policy version (base units). Devnet.',
     inputSchema: { type: 'object', properties: {} },
     run: () => backend.getPolicy() },
-  { name: 'thaw_pay', description: 'Pay in-cap from the agent vault (devnet). Rejected onchain if over cap, non-allowlisted or paused — then use thaw_propose_payment. Amount in token units (e.g. "3.5") or amountBaseUnits.',
+  { name: 'thaw_pay', description: 'Pay in-cap from the agent vault (devnet). Rejected onchain if over per-tx/daily cap, velocity aggregate for this recipient+purpose, non-allowlisted or paused — then use thaw_propose_payment. Amount in token units (e.g. "3.5") or amountBaseUnits. Always pass purpose: it keys velocity aggregation.',
     inputSchema: { type: 'object', required: ['recipient'], properties: {
       amount: { type: 'string' }, amountBaseUnits: { type: 'string' }, decimals: { type: 'number' },
-      recipient: { type: 'string', description: 'recipient wallet pubkey (base58)' } } },
-    run: (a) => backend.pay({ amount: amount(a), recipient: a.recipient }) },
-  { name: 'thaw_propose_payment', description: 'Freeze an over-cap payment as a hash-bound ticket for human approval. Returns nonce + action hash. A human owner must thaw that exact ticket outside this session; the agent cannot approve itself.',
+      recipient: { type: 'string', description: 'recipient wallet pubkey (base58)' },
+      purpose: { type: 'string', description: 'what this buys; keys velocity aggregation' } } },
+    run: (a) => backend.pay({ amount: amount(a), recipient: a.recipient, purpose: a.purpose ?? '' }) },
+  { name: 'thaw_propose_payment', description: 'Freeze an over-cap payment as a hash-bound ticket for human approval. Returns nonce + action hash. Human approvers must thaw that exact ticket (m-of-n quorum) outside this session; the agent cannot approve itself.',
     inputSchema: { type: 'object', required: ['recipient'], properties: {
       amount: { type: 'string' }, amountBaseUnits: { type: 'string' }, decimals: { type: 'number' },
       recipient: { type: 'string' }, purpose: { type: 'string' }, expirySeconds: { type: 'number' } } },
     run: (a) => backend.proposePayment({ amount: amount(a), recipient: a.recipient, purpose: a.purpose ?? '', expirySeconds: a.expirySeconds ?? 3600 }) },
-  { name: 'thaw_ticket_status', description: 'Check a frozen ticket: frozen | thawed | executed | denied | expired, with exact amount/recipient/action hash.',
+  { name: 'thaw_propose_policy_change', description: 'Freeze a cap change (new per-tx/daily caps, base units) as a policy ticket. Raising your own limits always freezes for human quorum thaw; it never takes effect from this session.',
+    inputSchema: { type: 'object', required: ['perTxCap', 'dailyCap'], properties: {
+      perTxCap: { type: 'string' }, dailyCap: { type: 'string' }, expirySeconds: { type: 'number' } } },
+    run: (a) => backend.proposePolicyChange({ perTxCap: a.perTxCap, dailyCap: a.dailyCap, expirySeconds: a.expirySeconds ?? 3600 }) },
+  { name: 'thaw_propose_quorum_change', description: 'Freeze an approver-set/quorum change. Thaw-gated by the CURRENT quorum; the agent cannot lower quorum or add itself as approver.',
+    inputSchema: { type: 'object', required: ['approvers', 'quorum'], properties: {
+      approvers: { type: 'array', items: { type: 'string' } }, quorum: { type: 'number' }, expirySeconds: { type: 'number' } } },
+    run: (a) => backend.proposeQuorumChange({ approvers: a.approvers, quorum: a.quorum, expirySeconds: a.expirySeconds ?? 3600 }) },
+  { name: 'thaw_propose_velocity_change', description: 'Freeze a velocity window/threshold change (disable only as windowSecs 0 AND threshold 0). Thaw-gated by current quorum; applying never resets live aggregates.',
+    inputSchema: { type: 'object', required: ['windowSecs', 'threshold'], properties: {
+      windowSecs: { type: 'number' }, threshold: { type: 'string' }, expirySeconds: { type: 'number' } } },
+    run: (a) => backend.proposeVelocityChange({ windowSecs: a.windowSecs, threshold: a.threshold, expirySeconds: a.expirySeconds ?? 3600 }) },
+  { name: 'thaw_ticket_status', description: 'Check a frozen ticket: kind, frozen | thawed | executed | denied | expired, approvals so far vs quorum required, exact amount/recipient/action hash.',
     inputSchema: { type: 'object', required: ['nonce'], properties: { nonce: { type: ['string', 'number'] } } },
     run: (a) => backend.ticketStatus(a.nonce) },
-  { name: 'thaw_execute', description: 'Execute a ticket a human has thawed. Fails unless status is thawed and recipient matches the approved ticket exactly. Returns devnet tx + signed Thaw Receipt carrying executionTx.',
+  { name: 'thaw_execute', description: 'Execute a payment ticket humans have thawed to quorum. Fails unless status is thawed and recipient matches the approved ticket exactly. Returns devnet tx + signed Thaw Receipt carrying executionTx (when issuer key configured).',
     inputSchema: { type: 'object', required: ['nonce', 'recipient'], properties: {
       nonce: { type: ['string', 'number'] }, recipient: { type: 'string' }, purpose: { type: 'string' } } },
     run: (a) => backend.execute({ nonce: a.nonce, recipient: a.recipient, purpose: a.purpose ?? '' }) },
-  { name: 'thaw_verify_receipt', description: 'Verify a Thaw Receipt (signature, exact-action hash, quorum, agent!=approver, expiry). For merchants/auditors.',
+  { name: 'thaw_apply_policy_change', description: 'Apply a policy/quorum/velocity ticket humans have thawed to quorum. Fails unless status is thawed.',
+    inputSchema: { type: 'object', required: ['nonce'], properties: { nonce: { type: ['string', 'number'] } } },
+    run: (a) => backend.applyPolicyChange({ nonce: a.nonce }) },
+  { name: 'thaw_verify_receipt', description: 'Verify a Thaw Receipt offline (signature, exact-action hash, quorum, agent!=approver, expiry). For merchants/auditors.',
     inputSchema: { type: 'object', required: ['receipt'], properties: {
       receipt: { type: 'object' }, issuerPublicKeyPem: { type: 'string' }, expectedAction: { type: 'object' } } },
-    run: (a) => backend.verifyReceipt(a.receipt, a.issuerPublicKeyPem, a.expectedAction ?? null) },
+    run: (a) => backend.verifyReceipt(a.receipt, a.issuerPublicKeyPem ?? issuerPublicKeyPem, a.expectedAction ?? null) },
 ];
 
 export async function handle(msg) {
@@ -49,8 +71,8 @@ export async function handle(msg) {
       case 'initialize':
         return reply({ protocolVersion: msg.params?.protocolVersion ?? '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'thaw-ticket-mcp', version: '0.1.0' },
-          instructions: 'Agents can spend in-cap; over-cap payments freeze for human thaw. There is no approve tool by design.' });
+          serverInfo: { name: 'thaw-ticket-mcp', version: '0.2.0' },
+          instructions: 'Agents can spend in-cap; over-cap, velocity-aggregate and policy changes freeze for human quorum thaw. There is no approve tool by design.' });
       case 'notifications/initialized': case 'notifications/cancelled': return null;
       case 'ping': return reply({});
       case 'tools/list':
@@ -62,7 +84,7 @@ export async function handle(msg) {
           const out = await tool.run(msg.params?.arguments ?? {});
           return reply({ content: [{ type: 'text', text: JSON.stringify(out, null, 1) }], structuredContent: out });
         } catch (e) {
-          return reply({ isError: true, content: [{ type: 'text', text: String(e.message ?? e).slice(0, 500) }] });
+          return reply({ isError: true, content: [{ type: 'text', text: String(e.message ?? e).slice(0, 800) }] });
         }
       }
       default: return msg.id === undefined ? null : error(-32601, `method not found: ${msg.method}`);

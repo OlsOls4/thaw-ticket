@@ -1,22 +1,57 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.OlsOls4/thaw-ticket-mcp",
-  "title": "Thaw Ticket — human-approved agent payments (Solana devnet)",
-  "description": "Agents spend in-cap; over-cap payments freeze until a human thaws that exact ticket.",
-  "version": "0.1.0",
-  "repository": { "url": "https://github.com/OlsOls4/thaw-ticket", "source": "github" },
+  "title": "Thaw Ticket \u2014 human-approved agent payments (Solana devnet)",
+  "description": "Agents spend in-cap; over-cap, velocity and policy changes freeze until humans thaw that exact ticket (quorum).",
+  "version": "0.2.0",
+  "repository": {
+    "url": "https://github.com/OlsOls4/thaw-ticket",
+    "source": "github"
+  },
   "packages": [
     {
       "registryType": "npm",
       "identifier": "thaw-ticket-mcp",
-      "version": "0.1.0",
-      "transport": { "type": "stdio" },
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
       "environmentVariables": [
-        { "name": "THAW_VAULT", "description": "thaw-vault PDA (devnet)", "isRequired": true },
-        { "name": "THAW_MINT", "description": "vault token mint (devnet)", "isRequired": true },
-        { "name": "THAW_AGENT_KEYPAIR", "description": "Path to agent keypair JSON (devnet burner; caps enforced onchain)", "isRequired": true },
-        { "name": "THAW_RPC_URL", "description": "Solana RPC (default https://api.devnet.solana.com)", "isRequired": false },
-        { "name": "THAW_DEMO", "description": "Set 1 for labelled in-memory demo backend (not onchain)", "isRequired": false }
+        {
+          "name": "THAW_VAULT",
+          "description": "thaw-vault PDA (devnet)",
+          "isRequired": true
+        },
+        {
+          "name": "THAW_MINT",
+          "description": "vault token mint (devnet)",
+          "isRequired": true
+        },
+        {
+          "name": "THAW_AGENT_KEYPAIR",
+          "description": "Path to AGENT keypair JSON only \u2014 never an approver key (devnet burner; caps enforced onchain)",
+          "isRequired": true
+        },
+        {
+          "name": "THAW_RPC_URL",
+          "description": "Solana RPC (default https://api.devnet.solana.com)",
+          "isRequired": false
+        },
+        {
+          "name": "THAW_ISSUER_PRIVATE_KEY_PEM",
+          "description": "Path to receipt issuer private key PEM (optional; receipts issued only when set)",
+          "isRequired": false
+        },
+        {
+          "name": "THAW_ISSUER_PUBLIC_KEY_PEM",
+          "description": "Path to receipt issuer public key PEM for thaw_verify_receipt",
+          "isRequired": false
+        },
+        {
+          "name": "THAW_DEMO",
+          "description": "Set 1 for labelled in-memory demo backend (not onchain)",
+          "isRequired": false
+        }
       ]
     }
   ]

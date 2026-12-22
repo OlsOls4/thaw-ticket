@@ -24,8 +24,10 @@ test('MCP protocol: initialize, tools/list has no approve tool', async () => {
   ]);
   assert.equal(init.result.serverInfo.name, 'thaw-ticket-mcp');
   const names = list.result.tools.map((t) => t.name);
-  assert.deepEqual(names.sort(), ['thaw_execute', 'thaw_pay', 'thaw_policy', 'thaw_propose_payment', 'thaw_ticket_status', 'thaw_verify_receipt']);
-  assert.ok(!names.some((n) => /approve|thaw_ticket$/.test(n)), 'no self-approval tool');
+  assert.deepEqual(names.sort(), ['thaw_apply_policy_change', 'thaw_execute', 'thaw_pay', 'thaw_policy',
+    'thaw_propose_payment', 'thaw_propose_policy_change', 'thaw_propose_quorum_change',
+    'thaw_propose_velocity_change', 'thaw_ticket_status', 'thaw_verify_receipt']);
+  assert.ok(!names.some((n) => /approve|deny|owner/.test(n)), 'no self-approval tool');
 });
 
 test('MCP demo flow: in-cap pay, over-cap rejected, propose freezes, execute blocked pre-thaw', async () => {
@@ -57,4 +59,21 @@ test('demo backend: owner thaw -> execute issues receipt with executionTx, verif
   const tampered = structuredClone(out.receipt); tampered.payload.action.amount = '1';
   assert.equal(b.verifyReceipt(tampered).ok, false);
   await assert.rejects(() => b.execute({ nonce: t.nonce, recipient: 'demo-merchant' }), /not thawed/);
+});
+
+test('demo backend: velocity aggregate freezes split slices; policy change freezes then applies after owner thaw', async () => {
+  const b = new DemoBackend(); // perTx 10, velocity threshold 10 / 600s
+  await b.pay({ amount: '6000000', recipient: 'demo-merchant', purpose: 'api' });
+  await assert.rejects(() => b.pay({ amount: '6000000', recipient: 'demo-merchant', purpose: 'api' }), /OverVelocityAggregate/);
+  await b.pay({ amount: '6000000', recipient: 'demo-merchant', purpose: 'other' }); // different purpose passes
+  const t = await b.proposePolicyChange({ perTxCap: '50000000', dailyCap: '100000000' });
+  assert.equal(t.status, 'frozen'); assert.equal(t.kind, 'policy_change');
+  await assert.rejects(() => b.applyPolicyChange({ nonce: t.nonce }), /not thawed/);
+  b.ownerThaw(t.nonce, t.actionHash);
+  assert.equal((await b.applyPolicyChange({ nonce: t.nonce })).status, 'applied');
+  assert.equal((await b.getPolicy()).perTxCap, '50000000');
+  const q = await b.proposeQuorumChange({ approvers: ['owner', 'alice'], quorum: 2 });
+  assert.equal(q.kind, 'quorum_change'); assert.equal(q.status, 'frozen');
+  const v = await b.proposeVelocityChange({ windowSecs: 0, threshold: '0' });
+  assert.equal(v.kind, 'velocity_change'); assert.equal(v.status, 'frozen');
 });

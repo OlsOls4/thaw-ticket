@@ -144,6 +144,39 @@ export class ThawClient {
     return { status: 'frozen', signature, purpose, expiry, ...ticket,
              approval: 'Human approvers must thaw this exact ticket (action hash above) outside the agent session, m-of-n quorum. The agent cannot approve itself.' };
   }
+  /** Freeze a cap/policy change as a policy ticket (kind 1). Agent may
+   *  propose raising its own caps; only the current approver quorum can
+   *  thaw it — the I-HITL self-approval path is closed onchain. */
+  async proposePolicyChange({ perTxCap, dailyCap, expirySeconds = 3600 }) {
+    this.requireAgent();
+    const policy = await this.getPolicy();
+    const nonce = policy.ticketNonce;
+    const expiry = Math.floor(Date.now() / 1000) + expirySeconds;
+    const tx = new Transaction().add(this.ix('propose_policy_change',
+      [k(this.agent.publicKey, true, true), k(this.vault, false, true), k(this.ticketPda(nonce), false, true), k(SystemProgram.programId, false, false)],
+      Buffer.concat([u64(perTxCap), u64(dailyCap), i64(expiry)])));
+    const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
+    const ticket = await this.ticketStatus(nonce);
+    return { status: 'frozen', signature, expiry, ...ticket,
+             approval: 'Cap changes are policy: human approvers must thaw this exact ticket (m-of-n quorum) outside the agent session. The agent cannot raise its own limits.' };
+  }
+  /** Freeze an approver-set/quorum change (kind 2), thaw-gated by the
+   *  CURRENT quorum. The agent cannot lower quorum or add itself. */
+  async proposeQuorumChange({ approvers, quorum, expirySeconds = 3600 }) {
+    this.requireAgent();
+    const policy = await this.getPolicy();
+    const nonce = policy.ticketNonce;
+    const expiry = Math.floor(Date.now() / 1000) + expirySeconds;
+    const vecPk = Buffer.concat([Buffer.from([approvers.length, 0, 0, 0]),
+      ...approvers.map((a) => new PublicKey(a).toBuffer())]);
+    const tx = new Transaction().add(this.ix('propose_quorum_change',
+      [k(this.agent.publicKey, true, true), k(this.vault, false, true), k(this.ticketPda(nonce), false, true), k(SystemProgram.programId, false, false)],
+      Buffer.concat([vecPk, Buffer.from([quorum]), i64(expiry)])));
+    const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
+    const ticket = await this.ticketStatus(nonce);
+    return { status: 'frozen', signature, expiry, ...ticket,
+             approval: 'Quorum changes freeze under the CURRENT quorum: human approvers must thaw this exact ticket outside the agent session.' };
+  }
   /** Freeze a velocity-parameter change as a policy ticket (kind 3).
    *  Agent may propose; only the current approver quorum can thaw it.
    *  Disable is explicit: windowSecs 0 AND threshold 0. */

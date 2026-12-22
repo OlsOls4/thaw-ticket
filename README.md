@@ -34,7 +34,7 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | thaw-vault Anchor program | `thaw-vault/` | Live on devnet `BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g` (upgraded 22 Dec: onchain velocity aggregation + m-of-n quorum thaw + velocity params policy-ticket changeable under quorum, aggregates never reset), 33/33 main + 17/17 velocity + 31/31 quorum + 39/39 velocity-change devnet tests |
 | Thaw Receipt + verifier | `receipt/` | `thaw-receipt/1`, Ed25519 canonical JSON, open verifier CLI |
 | Merchant/x402-style gate + demo UI | `merchant/`, `ui/` | `npm run demo` → localhost:8787, 9/9 tests |
-| MCP server | `integrations/mcp/` | 6 agent tools, **no approve tool by design**; server.json ready |
+| MCP server | `integrations/mcp/` | Drop-in adapter, 10 agent tools, **no approve tool by design**; separate owner approver CLI + vault setup CLI; devnet E2E 20/20 (`integrations/scripts/mcp-devnet-e2e.mjs`); server.json ready, npm publish pending |
 | Solana Agent Kit plugin | `integrations/sak-plugin/` | SAK v2 plugin shape, prepared locally, not yet upstream |
 | Shared devnet client | `integrations/thaw-client.mjs` | pay/propose/status/execute + receipt issuance |
 | 5-minute examples | `examples/` | merchant-verify + agent propose→poll→execute, runnable offline (demo-labelled) |
