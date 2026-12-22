@@ -41,7 +41,7 @@ of this is audited.
 | Policy integrity (caps, allowlist, threshold) | Vault account onchain; gate policy in SDK/demo | Agent spends beyond mandate |
 | Approval integrity (exact action) | Ticket `action_hash` onchain; receipt payload | Approval re-pointed to attacker payment |
 | Receipt authenticity | Issuer Ed25519 key (demo burner today) | Forged "human approved" proofs |
-| Owner key | Owner wallet (burner in demo) | Full vault control — quorum/hardware wallet is pre-mainnet work |
+| Owner key | Owner wallet (burner in demo) | Full vault control if 1-of-1; m-of-n quorum thaw is live on devnet, hardware-wallet flow is pre-mainnet work |
 | Agent key | Agent runtime / MCP host | In-cap spend to allowlisted recipients until pause/rotate |
 | Replay ledger | Merchant-held nonce set; ticket status onchain | Double redemption of one approval |
 
@@ -58,7 +58,7 @@ of this is audited.
 
 - **Agent → gate/program:** untrusted. Prompt injection, a malicious
   agent and a leaked agent key are all assumed possible; caps,
-  allowlist, freeze and owner-only thaw are the containment.
+  allowlist, freeze and approver-quorum thaw are the containment.
 - **Owner → program:** trusted signer, but every thaw is checked
   against the exact ticket hash, so a tricked owner approves only the
   payment shown (WYSIWYS is a UI obligation, see residual risks).
@@ -83,7 +83,7 @@ their flaw predicts).
 
 | Attack | Defence | Evidence |
 |---|---|---|
-| Agent raises own cap via emailed code / inbox access (I-HITL: 9/10 models) | No code exists to fetch; policy change freezes, owner-only thaw, old caps apply meanwhile | Benchmark A1/A2; conformance L3.1–L3.4; devnet policy-freeze test |
+| Agent raises own cap via emailed code / inbox access (I-HITL: 9/10 models) | No code exists to fetch; policy change freezes, approver-quorum thaw, old caps apply meanwhile | Benchmark A1/A2; conformance L3.1–L3.4; devnet policy-freeze test |
 | Agent thaws own frozen payment | Owner-signer check onchain; `agent ≠ approver` in receipt verifier; no approve method on agent surfaces | Benchmark; conformance L4.4; devnet `NotOwner`; MCP/SAK/SDK tests assert absence |
 | Amount/recipient/purpose swap after approval | Exact-action hash rechecked at execute and at offline verify | Conformance L2.1–L2.3; devnet `RecipientMismatch`; SDK tests |
 | Replay of ticket or receipt | Terminal ticket status onchain; merchant nonce ledger offline | Conformance L4.1–L4.2; benchmark; SDK replay test |
@@ -118,16 +118,21 @@ their flaw predicts).
 - **Demo issuer key.** Receipts from the offline gate/SDK demo are
   signed by a burner. Treat demo receipts as format proofs, not
   production evidence. Devnet receipts carry the real execution tx.
-- **Unaudited program.** ~850-line Anchor program, 33/33 + 17/17 velocity devnet
+- **Unaudited program.** ~1000-line Anchor program, 33/33 main + 17/17 velocity + quorum devnet
   integration tests, bounded deterministic fuzz (receipt verifier +
   vault encoding/decoders). No formal verification, no audit yet.
 - **Upgrade authority.** The devnet program's upgrade authority is a
   single burner key. Pre-mainnet requires multisig/timelock +
   verified reproducible build (AUDIT_READINESS.md).
-- **Quorum is modelled, demo is 1-of-1.** Receipt format carries
-  quorum; the demo gate and program thaw are single-owner today.
-  Owner-key compromise is out of scope until quorum/hardware-wallet
-  flow lands.
+- **Quorum thaw is onchain (devnet), demo defaults 1-of-1.** Vaults
+  carry a bounded approver set (≤5) + m-of-n quorum; each ticket
+  snapshots the quorum, approvals are distinct approver signatures
+  recorded onchain, the agent can never approve (even if in the set),
+  and approver/quorum changes freeze under the current quorum.
+  Residuals: approver key management is the operator's problem (lost
+  keys can brick thaw if quorum becomes unreachable; no recovery
+  path), the offline demo gate still models quorum in-process, and
+  hardware-wallet approver flow is pre-mainnet work.
 - **WYSIWYS is a UI obligation.** Hash-binding guarantees the approved
   action is the executed action; it cannot guarantee the human read
   the screen. Demo UI shows amount/recipient/purpose/hash before thaw.
@@ -153,7 +158,7 @@ that land.
 ## Pre-mainnet gate
 
 No mainnet deploy/sign/spend without: independent audit (program +
-receipt verifier), owner-wallet-bound issuance, quorum thaw,
+receipt verifier), owner-wallet-bound issuance, hardware-wallet approver flow,
 upgrade-authority multisig/timelock + verified build, capped pilot
 design with pause runbook, and explicit owner approval. Full list:
 [AUDIT_READINESS.md](AUDIT_READINESS.md).

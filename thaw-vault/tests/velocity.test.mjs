@@ -73,7 +73,7 @@ async function main() {
   await expectOk("initialize_vault velocity 30s threshold 10", new Transaction().add(ix("initialize_vault",
     [k(owner.publicKey, true, true), k(mint, false, false), k(vault, false, true), k(vaultToken, false, true),
      k(TOKEN_PROGRAM_ID, false, false), k(ASSOCIATED_TOKEN_PROGRAM_ID, false, false), k(SystemProgram.programId, false, false)],
-    Buffer.concat([agent.publicKey.toBuffer(), u64(PER_TX), u64(DAILY), i64(VEL_WINDOW), u64(VEL_THRESHOLD), allowlist]))), [owner]);
+    Buffer.concat([agent.publicKey.toBuffer(), u64(PER_TX), u64(DAILY), i64(VEL_WINDOW), u64(VEL_THRESHOLD), allowlist, Buffer.from([0,0,0,0,0])]))), [owner]);
   await mintTo(conn, owner, mint, vaultToken, owner, 1_000_000_000);
   const bal = async (a) => Number((await conn.getTokenAccountBalance(a)).value.amount);
 

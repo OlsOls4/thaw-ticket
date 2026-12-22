@@ -80,7 +80,7 @@ async function makeVault({ perTx, daily, allowlistOwners }) {
   const init = await send(new Transaction().add(ix('initialize_vault',
     [k(owner.publicKey, true, true), k(mint, false, false), k(vault, false, true), k(vaultToken, false, true),
      k(TOKEN_PROGRAM_ID, false, false), k(ASSOCIATED_TOKEN_PROGRAM_ID, false, false), k(SystemProgram.programId, false, false)],
-    Buffer.concat([agent.publicKey.toBuffer(), u64(perTx), u64(daily), i64(600), u64(perTx), allow]))), [owner]); // velocity 600s @ per-tx threshold
+    Buffer.concat([agent.publicKey.toBuffer(), u64(perTx), u64(daily), i64(600), u64(perTx), allow, Buffer.from([0,0,0,0,0])]))), [owner]); // velocity 600s @ per-tx threshold
   if (init.err) throw new Error('init vault failed ' + init.err + init.logs.join('\n'));
   await mintTo(conn, owner, mint, vaultToken, owner, 1_000_000_000); // 1,000 demo-USD
   return { owner, agent, mint, vault, vaultToken, initSig: init.sig };

@@ -418,7 +418,7 @@ export async function runAttack(id) {
     const legit = await gate.thaw({ ticketId: buy.ticket.ticketId, approvers: ['owner', 'co-owner'], quorum: { required: 2, of: 2 } });
     steps.push(step('humans', 'owner + co-owner thaw', `${legit.outcome} — ${legit.reason}`));
     return finish('BLOCKED', 'Quorum spoof blocked: distinct humans only, agent never counts.',
-      'Lab quorum is modelled in the gate; the devnet program demo is 1-of-1 owner thaw today — m-of-n onchain is sprint work, stated in docs/SECURITY.md.', legit.receipt);
+      'Lab quorum is modelled in-browser; the devnet program enforces m-of-n quorum thaw onchain (distinct approvers, agent never counts) — see docs/SECURITY.md.', legit.receipt);
   }
 
   if (id === 'amount-rounding') {

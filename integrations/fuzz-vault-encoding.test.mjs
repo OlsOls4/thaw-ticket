@@ -24,7 +24,7 @@ const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); r
 const i64 = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
 
 const IX = ['initialize_vault', 'agent_pay', 'propose_payment', 'propose_policy_change',
-  'thaw', 'execute_thawed', 'apply_policy_change', 'deny', 'expire_ticket',
+  'propose_quorum_change', 'thaw', 'execute_thawed', 'apply_policy_change', 'deny', 'expire_ticket',
   'set_paused', 'set_agent', 'withdraw'];
 
 test('instruction discriminators are distinct 8-byte Anchor discriminators', () => {
@@ -46,15 +46,15 @@ test('property: propose_payment / initialize_vault arg encoding roundtrips (seed
     assert.equal(new PublicKey(data.subarray(16, 48)).toBase58(), recipient.toBase58());
     assert.deepEqual(data.subarray(48, 80), purpose);
     assert.equal(Number(data.readBigInt64LE(80)), expiry);
-    // initialize_vault: agent + caps + velocity window/threshold + vec<Pubkey>
+    // initialize_vault: agent + caps + velocity + vec<Pubkey> allowlist + vec<Pubkey> approvers + quorum u8
     const allow = Array.from({ length: Math.floor(r() * 9) }, () => Keypair.generate().publicKey);
     const init = Buffer.concat([disc('initialize_vault'), Keypair.generate().publicKey.toBuffer(),
       u64(5_000_000), u64(12_000_000), i64(600), u64(5_000_000), Buffer.from([allow.length, 0, 0, 0]),
-      ...allow.map(k => k.toBuffer())]);
+      ...allow.map(k => k.toBuffer()), Buffer.from([0, 0, 0, 0, 0])]);
     assert.equal(Number(init.readBigInt64LE(8 + 32 + 16)), 600);
     assert.equal(init.readBigUInt64LE(8 + 32 + 24), 5_000_000n);
     assert.equal(init.readUInt32LE(8 + 32 + 32), allow.length);
-    assert.equal(init.length, 8 + 32 + 32 + 4 + allow.length * 32);
+    assert.equal(init.length, 8 + 32 + 32 + 4 + allow.length * 32 + 5);
   }
   // u64/i64 boundary values encode exactly.
   assert.equal(u64(0xffffffffffffffffn).readBigUInt64LE(0), 0xffffffffffffffffn);
@@ -76,7 +76,7 @@ test('property: toBaseUnits exact for decimal strings (seed 11)', () => {
 
 // Build synthetic account buffers at the exact Rust layout offsets.
 function vaultBuffer(r) {
-  const d = Buffer.alloc(8 + 32 * 3 + 8 * 2 + 8 + 8 + 1 + 8 + 8 + 32 * 8 + 1 + 1 + 8 + 8 + 48 * 4);
+  const d = Buffer.alloc(8 + 32 * 3 + 8 * 2 + 8 + 8 + 1 + 8 + 8 + 32 * 8 + 1 + 1 + 8 + 8 + 48 * 4 + 32 * 5 + 1 + 1);
   const pk = (o) => Keypair.generate().publicKey.toBuffer().copy(d, o);
   pk(8); pk(40); pk(72);
   d.writeBigUInt64LE(BigInt(Math.floor(r() * 1e9)), 104);
@@ -89,10 +89,11 @@ function vaultBuffer(r) {
   const allowLen = Math.floor(r() * 9);
   for (let i = 0; i < allowLen; i++) pk(153 + i * 32);
   d[409] = allowLen;
+  pk(619); d[779] = 1; d[780] = 1;
   return d;
 }
 function ticketBuffer(r) {
-  const d = Buffer.alloc(8 + 32 + 8 + 1 + 1 + 8 + 32 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 8 + 1);
+  const d = Buffer.alloc(8 + 32 + 8 + 1 + 1 + 8 + 32 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 8 + 1 + 32 * 5 + 1 + 1 + 32 * 5 + 1 + 1);
   Keypair.generate().publicKey.toBuffer().copy(d, 8);
   d.writeBigUInt64LE(BigInt(Math.floor(r() * 100)), 40);
   d[48] = Math.floor(r() * 2); d[49] = Math.floor(r() * 5);
@@ -127,7 +128,7 @@ test('fuzz: decoders accept well-formed buffers, reject corrupt ones (seed 23)',
   // throws descriptively — never crashes with a raw RangeError.
   for (let i = 0; i < 200; i++) {
     const g = Buffer.from(Array.from({ length: vb.length }, () => Math.floor(r() * 256)));
-    try { decodeVault(g); } catch (e) { assert.match(e.message, /vault account|allowlist/); }
+    try { decodeVault(g); } catch (e) { assert.match(e.message, /vault account|allowlist|approvers/); }
     const g2 = Buffer.from(Array.from({ length: tb.length }, () => Math.floor(r() * 256)));
     try { decodeTicket(g2); } catch (e) { assert.match(e.message, /ticket account/); }
   }

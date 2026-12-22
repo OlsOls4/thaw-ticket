@@ -68,7 +68,7 @@ not started; planned <b>15 Mar–12 Apr 2027</b>.</p>
 <td class="n">7 / 1 / 0</td><td><a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/devnet-results.md">benchmark/devnet-results.md</a> (explorer txs) · <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/BENCHMARK.md">simulation methodology</a></td></tr>
 <tr><td>Conformance suite discrimination<span class="d">18 vectors / 5 levels. Broken adapters must fail exactly where designed.</span></td>
 <td class="n">18/18</td><td><a href="https://github.com/OlsOls4/thaw-ticket/blob/main/conformance/CONFORMANCE.md">conformance/CONFORMANCE.md</a> · run <code>node conformance/run.mjs --adapter reference</code> in a clone</td></tr>
-<tr><td>Devnet program tests</td><td class="n">33/33 + 17/17</td><td><a href="https://github.com/OlsOls4/thaw-ticket">Repo</a> — thaw-vault suite + onchain velocity suite (split freeze, spaced pass, policy non-reset, expiry; program upgraded 22 Dec); root tests 41/41, integrations 12/12</td></tr>
+<tr><td>Devnet program tests</td><td class="n">33/33 + 17/17 + 31/31</td><td><a href="https://github.com/OlsOls4/thaw-ticket">Repo</a> — thaw-vault suite + onchain velocity suite + m-of-n quorum suite (2-of-3, duplicate/agent/non-approver rejects, below-quorum execute reject, expiry, quorum-change freeze; program upgraded 22 Dec); root tests 41/41, integrations 12/12</td></tr>
 <tr><td>Real-UI demo</td><td class="n">39s</td><td><a href="./">Landing page video</a> — devnet demo, simulated settlement, demo burner, captions burned in</td></tr>
 </table>
 <p class="fine">The one BOUNDED benchmark result, stated plainly: a leaked agent

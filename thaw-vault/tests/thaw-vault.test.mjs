@@ -71,7 +71,7 @@ async function main() {
   await expectOk("initialize_vault", new Transaction().add(ix("initialize_vault",
     [k(owner.publicKey, true, true), k(mint, false, false), k(vault, false, true), k(vaultToken, false, true),
      k(TOKEN_PROGRAM_ID, false, false), k(ASSOCIATED_TOKEN_PROGRAM_ID, false, false), k(SystemProgram.programId, false, false)],
-    Buffer.concat([agent.publicKey.toBuffer(), u64(PER_TX), u64(DAILY), i64(0), u64(0), allowlist]))), [owner]); // velocity disabled here; see velocity.test.mjs
+    Buffer.concat([agent.publicKey.toBuffer(), u64(PER_TX), u64(DAILY), i64(0), u64(0), allowlist, Buffer.from([0,0,0,0,0])]))), [owner]); // velocity disabled here; see velocity.test.mjs
 
   await mintTo(conn, owner, mint, vaultToken, owner, 1_000_000_000);
   const bal = async (a) => Number((await conn.getTokenAccountBalance(a)).value.amount);
@@ -112,7 +112,7 @@ async function main() {
   let t = await readTicket(nonce);
   console.log("ticket0", { ...t, recipient: t.recipient.toBase58(), actionHash: Buffer.from(t.actionHash).toString("hex") });
   await expectFail("execute before thaw", execute(nonce, merchantToken), [agent], "NotThawed");
-  await expectFail("agent tries to thaw own ticket (self-approval)", thaw(nonce, t.actionHash, agent), [agent], "NotOwner");
+  await expectFail("agent tries to thaw own ticket (self-approval)", thaw(nonce, t.actionHash, agent), [agent], "AgentCannotApprove");
   await expectFail("owner thaws wrong hash", thaw(nonce, Buffer.alloc(32, 9), owner), [owner], "ActionHashMismatch");
   await expectOk("owner thaws exact hash", thaw(nonce, t.actionHash, owner), [owner]);
   await expectFail("recipient-swap after thaw", execute(nonce, attackerToken), [agent], "RecipientMismatch");
@@ -129,7 +129,7 @@ async function main() {
   await expectOk("agent proposes raising own cap (freezes)", proposePolicy(500_000_000, 500_000_000, expiry, nonce, agent), [agent]);
   t = await readTicket(nonce);
   await expectFail("agent_pay still capped after proposal", agentPay(6_000_000, merchantToken), [agent], "OverPerTxCap");
-  await expectFail("agent thaws own policy ticket", thaw(nonce, t.actionHash, agent), [agent], "NotOwner");
+  await expectFail("agent thaws own policy ticket", thaw(nonce, t.actionHash, agent), [agent], "AgentCannotApprove");
   await expectOk("owner denies policy ticket", new Transaction().add(ix("deny",
     [k(owner.publicKey, true, false), k(vault, false, false), k(ticketPda(nonce), false, true)], Buffer.alloc(0))), [owner]);
   await expectFail("denied ticket cannot thaw", thaw(nonce, t.actionHash, owner), [owner], "NotFrozen");

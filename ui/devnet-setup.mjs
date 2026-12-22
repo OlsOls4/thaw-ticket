@@ -32,8 +32,8 @@ if (existsSync(configUrl)) {
   const cfg = JSON.parse(readFileSync(configUrl, 'utf8'));
   const info = await conn.getAccountInfo(new PublicKey(cfg.vault));
   // Pre-velocity vaults (411B layout) are unreadable by the upgraded
-  // program (619B); recreate instead of reusing a broken demo vault.
-  if (info && info.data.length >= 619) { console.log('reusing existing devnet demo vault', cfg.vault, 'mint', cfg.mint); process.exit(0); }
+  // program (781B); recreate instead of reusing a broken demo vault.
+  if (info && info.data.length >= 781) { console.log('reusing existing devnet demo vault', cfg.vault, 'mint', cfg.mint); process.exit(0); }
   console.log(info ? 'config vault is pre-velocity layout; recreating' : 'config vault not onchain; recreating');
 }
 console.log('owner/funder', owner.publicKey.toBase58(), 'balance', (await conn.getBalance(owner.publicKey)) / LAMPORTS_PER_SOL, 'SOL');
@@ -55,7 +55,7 @@ const initSig = await sendAndConfirmTransaction(conn, new Transaction().add(new 
   programId,
   keys: [k(owner.publicKey, true, true), k(mint, false, false), k(vault, false, true), k(vaultToken, false, true),
          k(TOKEN_PROGRAM_ID, false, false), k(ASSOCIATED_TOKEN_PROGRAM_ID, false, false), k(SystemProgram.programId, false, false)],
-  data: Buffer.concat([disc('initialize_vault'), agent.publicKey.toBuffer(), u64(5_000_000), u64(12_000_000), i64(600), u64(5_000_000), allowlist]), // velocity 600s, threshold = per-tx cap
+  data: Buffer.concat([disc('initialize_vault'), agent.publicKey.toBuffer(), u64(5_000_000), u64(12_000_000), i64(600), u64(5_000_000), allowlist, Buffer.from([0,0,0,0,0])]), // velocity 600s, threshold = per-tx cap
 })), [owner], { commitment: 'confirmed' });
 await mintTo(conn, owner, mint, vaultToken, owner, 1_000_000_000);
 const config = { mode: 'devnet', rpcUrl: DEVNET_RPC, programId: PROGRAM_ID, vault: vault.toBase58(),

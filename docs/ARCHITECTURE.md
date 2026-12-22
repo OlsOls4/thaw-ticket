@@ -19,7 +19,7 @@ flowchart LR
   recipient+purpose slots, recipient allowlist ≤8, pause/kill switch,
   policy version); ticket PDAs hash-bound to vault+nonce+amount+recipient+
   mint+purpose+expiry+policy version. Instructions: initialize_vault,
-  agent_pay, propose_payment, propose_policy_change, thaw (owner-only,
+  agent_pay, propose_payment, propose_policy_change, propose_quorum_change, thaw (m-of-n approver quorum,
   exact-hash), execute_thawed (recompute + recipient/mint/expiry checks,
   replay-proof), apply_policy_change (bumps version, stale tickets die),
   deny, expire_ticket, set_paused, set_agent, withdraw. Events for every

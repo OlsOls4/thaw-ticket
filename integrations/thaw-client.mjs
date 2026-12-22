@@ -1,6 +1,6 @@
 // Thaw client — agent-side interface to the thaw-vault devnet program.
 // The agent key can pay in-cap and propose (freeze) over-cap payments.
-// It can NEVER thaw: approval is owner-only, outside the agent session.
+// It can NEVER thaw: approval is approver-quorum-only, outside the agent session.
 // DEVNET ONLY by default; no mainnet defaults anywhere in this file.
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from '@solana/web3.js';
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from '@solana/spl-token';
@@ -20,7 +20,7 @@ export const toBaseUnits = (amount, decimals = 6) => {
 };
 export const STATUS = ['frozen', 'thawed', 'executed', 'denied', 'expired'];
 
-export const VAULT_SPACE = 619, TICKET_SPACE = 227, MAX_ALLOWLIST = 8, MAX_VELOCITY_SLOTS = 4;
+export const VAULT_SPACE = 781, TICKET_SPACE = 551, MAX_ALLOWLIST = 8, MAX_VELOCITY_SLOTS = 4, MAX_APPROVERS = 5;
 export function decodeVault(d) {
   // Fail closed on truncated/corrupt account data (fuzz finding, wave 3):
   // never return garbage fields from a short buffer.
@@ -38,8 +38,14 @@ export function decodeVault(d) {
     velocitySlots.push({ keyHash: Buffer.from(d.subarray(o, o + 32)).toString('hex'),
       windowStart: Number(d.readBigInt64LE(o + 32)), aggregate: d.readBigUInt64LE(o + 40).toString() });
   }
+  // Quorum fields appended after velocity slots: approvers @619 (5x32),
+  // approvers_len @779, quorum @780.
+  const approversLen = d[779];
+  if (approversLen > MAX_APPROVERS) throw new Error(`vault account approvers_len ${approversLen} > MAX_APPROVERS ${MAX_APPROVERS} (corrupt account data)`);
+  const approvers = [];
+  for (let i = 0; i < approversLen; i++) approvers.push(pk(619 + i * 32));
   return {
-    owner: pk(8), agent: pk(40), mint: pk(72),
+    owner: pk(8), agent: pk(40), mint: pk(72), approvers, quorum: d[780],
     perTxCap: d.readBigUInt64LE(104).toString(), dailyCap: d.readBigUInt64LE(112).toString(),
     windowStart: Number(d.readBigInt64LE(120)), spentInWindow: d.readBigUInt64LE(128).toString(),
     paused: d[136] === 1, policyVersion: d.readBigUInt64LE(137).toString(),
@@ -52,13 +58,22 @@ export function decodeTicket(d) {
   if (!d || d.length < TICKET_SPACE) throw new Error(`ticket account data too short: ${d?.length ?? 0} < ${TICKET_SPACE} bytes`);
   return {
     vault: new PublicKey(d.subarray(8, 40)).toBase58(),
-    nonce: d.readBigUInt64LE(40).toString(), kind: d[48] === 0 ? 'payment' : 'policy_change',
+    nonce: d.readBigUInt64LE(40).toString(), kind: ['payment', 'policy_change', 'quorum_change'][d[48]] ?? `unknown(${d[48]})`,
     status: STATUS[d[49]] ?? `unknown(${d[49]})`, amount: d.readBigUInt64LE(50).toString(),
     recipient: new PublicKey(d.subarray(58, 90)).toBase58(),
     mint: new PublicKey(d.subarray(90, 122)).toBase58(),
     purposeHash: Buffer.from(d.subarray(122, 154)).toString('hex'),
     actionHash: Buffer.from(d.subarray(154, 186)).toString('hex'),
     expiry: Number(d.readBigInt64LE(186)), policyVersion: d.readBigUInt64LE(194).toString(),
+    // Quorum snapshot appended after bump @226: approvals @227 (5x32),
+    // approvals_len @387, quorum_required @388, new_approvers @389,
+    // new_approvers_len @549, new_quorum @550.
+    approvals: Array.from({ length: Math.min(d[387], MAX_APPROVERS) }, (_, i) =>
+      new PublicKey(d.subarray(227 + i * 32, 259 + i * 32)).toBase58()),
+    quorumRequired: d[388],
+    newApprovers: Array.from({ length: Math.min(d[549], MAX_APPROVERS) }, (_, i) =>
+      new PublicKey(d.subarray(389 + i * 32, 421 + i * 32)).toBase58()),
+    newQuorum: d[550],
   };
 }
 
@@ -124,7 +139,7 @@ export class ThawClient {
     const signature = await sendAndConfirmTransaction(this.conn, tx, [this.agent], { commitment: 'confirmed' });
     const ticket = await this.ticketStatus(nonce);
     return { status: 'frozen', signature, purpose, expiry, ...ticket,
-             approval: 'A human owner must thaw this exact ticket (action hash above) outside the agent session. The agent cannot approve itself.' };
+             approval: 'Human approvers must thaw this exact ticket (action hash above) outside the agent session, m-of-n quorum. The agent cannot approve itself.' };
   }
   /** Execute a thawed ticket; issues a Thaw Receipt carrying the real devnet execution tx. */
   async execute({ nonce, recipient, purpose = '', amountDisplay = null }) {
@@ -152,8 +167,11 @@ export class ThawClient {
         agent: { id: this.agentId, wallet: this.agent.publicKey.toBase58() },
         mandate: this.mandate,
         policy: { version: before.policyVersion, threshold: policy.perTxCap, currency: 'base-units', triggeredRule: 'over_per_tx_cap' },
-        approvals: [{ approverId: this.ownerId, approvedAt: new Date().toISOString(), onchainTicket: before.ticket }],
-        quorum: { required: 1, of: 1 },
+        // Approvals are the onchain-recorded distinct approver pubkeys;
+        // quorum is the ticket's snapshotted m-of-n, not assumed 1-of-1.
+        approvals: (before.approvals?.length ? before.approvals : [this.ownerId]).map((a) =>
+          ({ approverId: a, approvedAt: new Date().toISOString(), onchainTicket: before.ticket })),
+        quorum: { required: before.quorumRequired || 1, of: policy.approvers?.length || 1 },
         executionTx: signature, // <-- real devnet tx, wired
         issuerPrivateKeyPem: this.issuer.privateKeyPem, issuerId: this.issuer.id,
       });

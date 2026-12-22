@@ -267,3 +267,30 @@ integrations 12/12 (8 prior + 4 fuzz), thaw-vault devnet suite re-run
 - Honest limits: anchored-window boundary evasion + recipient/purpose
   rotation bounded by daily cap; velocity params not policy-ticket
   changeable yet; unaudited.
+
+## 2026-12-22 — Onchain m-of-n quorum thaw (devnet upgrade)
+- thaw-vault upgraded on devnet (same ID
+  BQUQNQiGZBr8TqByQfZ3EY4fNpBmy1ZuZ9GXcDPdxk4g, slot 535979522,
+  upgrade tx 5jP3J4u58wLQAVNJcq1mMVceQXpB4smMgCnd7kVzZrV3JAzXraiuJ7pxFLeNb1XjZgYbh7KG9JogWzzX3Gspcfi2,
+  .so 345,888B; CLI buffer writes 429'd again, buffer completed via
+  paced manual Write txs 359/385 chunks, byte-verified, then CLI
+  upgrade). Deployer 1.733 -> 1.070 devnet SOL after upgrade + suites
+  (extend rent + test funding parked in generated keys).
+- Design: vault approver set (<=5) + quorum m at init (empty = legacy
+  1-of-1 owner); ticket snapshots quorum_required, thaw records
+  distinct approver signatures and thaws only at quorum; agent can
+  never approve even if in the set (AgentCannotApprove), duplicate /
+  non-approver rejected, expiry binds, execute/apply require quorum
+  met; approver/quorum changes freeze as KIND_QUORUM tickets under
+  current quorum; set_agent cannot brick quorum. initialize_vault
+  signature changed (approvers+quorum); account sizes grew
+  (vault 619->781B, ticket 227->551B) — pre-quorum vaults unreadable,
+  fresh vault required. Clients/decoders/receipt quorum fields updated
+  (receipt approvals = onchain approver pubkeys, m-of-n snapshot).
+- Tests: local Surfpool quorum 27/27, main 31/31, velocity 15/15;
+  devnet quorum 31/31 (vault 6BVhcro8ssEVer7h3voPtpL2eAdF1pQavhRSdy4BpuKy,
+  2-of-3 with agent in set, quorum-change applied, new set executes),
+  main devnet re-run 33/33. Root 41/41, integrations 12/12.
+- Honest limits: approver key management/recovery is operator's
+  problem (lost keys can brick thaw), deny remains owner-only,
+  offline demo gate models quorum in-process, unaudited.

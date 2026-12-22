@@ -13,7 +13,7 @@ RPC/chain liveness failures. Out of scope today: owner-key compromise
 ## Attacks → defence → evidence
 | Attack | Defence | Evidence |
 |---|---|---|
-| Agent raises own cap (I-HITL) | Policy changes freeze; owner-only thaw; still capped meanwhile | Devnet test: proposal freezes, pay still rejected, self-thaw NotOwner |
+| Agent raises own cap (I-HITL) | Policy/quorum changes freeze; approver-quorum thaw; still capped meanwhile | Devnet test: proposal freezes, pay still rejected, self-approval AgentCannotApprove |
 | Agent thaws own ticket | `thaw` requires owner signer + exact hash | Devnet test NotOwner |
 | Recipient/amount swap post-approval | Hash-bound ticket; execute rechecks recipient/mint/hash | Devnet test RecipientMismatch; receipt verify rejects |
 | Replay executed ticket/receipt | Ticket status terminal; receipt nonce set | Devnet + unit tests |
@@ -27,8 +27,7 @@ RPC/chain liveness failures. Out of scope today: owner-key compromise
 Unaudited program; demo issuer key is a server burner (bind receipt
 signing to owner wallet; receipt actionHash and onchain ticket hash are
 now ONE canonical construction, thaw-payment-v1, unified 21 Dec 2026,
-legacy receipts verify via a labelled compat path); quorum modelled,
-demo 1-of-1; bounded deterministic fuzz pass done 21 Dec 2026 (receipt
+legacy receipts verify via a labelled compat path); quorum thaw onchain m-of-n (devnet), demo defaults 1-of-1; bounded deterministic fuzz pass done 21 Dec 2026 (receipt
 verifier + vault encoding/decoders — see BUILD_LOG wave 3), no formal
 verification; allowlist ≤8; single-mint vaults; devnet demo-USD mint, not
 Circle USDC; no incident-response/key-rotation runbook for owners.

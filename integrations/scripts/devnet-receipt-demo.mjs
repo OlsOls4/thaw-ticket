@@ -30,7 +30,7 @@ const allowlist = Buffer.concat([Buffer.from([1, 0, 0, 0]), merchant.publicKey.t
 await sendAndConfirmTransaction(conn, new Transaction().add(new TransactionInstruction({
   programId, keys: [k(owner.publicKey, true, true), k(mint, false, false), k(vault, false, true), k(vaultToken, false, true),
     k(TOKEN_PROGRAM_ID, false, false), k(ASSOCIATED_TOKEN_PROGRAM_ID, false, false), k(SystemProgram.programId, false, false)],
-  data: Buffer.concat([disc('initialize_vault'), agent.publicKey.toBuffer(), u64(5_000_000), u64(12_000_000), i64(600), u64(5_000_000), allowlist]),
+  data: Buffer.concat([disc('initialize_vault'), agent.publicKey.toBuffer(), u64(5_000_000), u64(12_000_000), i64(600), u64(5_000_000), allowlist, Buffer.from([0,0,0,0,0])]),
 })), [owner], { commitment: 'confirmed' });
 await mintTo(conn, owner, mint, vaultToken, owner, 1_000_000_000);
 log('vault', vault.toBase58(), 'mint', mint.toBase58(), 'agent', agent.publicKey.toBase58(), 'merchant', merchant.publicKey.toBase58());

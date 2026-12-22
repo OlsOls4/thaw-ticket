@@ -134,7 +134,7 @@ broken adapters proving it discriminates. Publish your report.
 ## Honest limits
 
 Devnet/demo only; unaudited; demo issuer is a server burner (bind to
-owner wallet in production); quorum modelled 1-of-1 in the demo gate;
+owner wallet in production); quorum modelled 1-of-1 in the demo gate (onchain program enforces m-of-n);
 a leaked agent key can still spend up to its daily cap until paused —
 bounded, not zero. Full list: SECURITY.md. Benchmark (simulation +
 live devnet matrix, 7 blocked / 1 bounded / 0 breached):

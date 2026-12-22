@@ -11,9 +11,11 @@
 //!   (Composition note: in-cap spend can alternatively be delegated via the
 //!   native Solana Subscriptions & Allowances program; this vault is the
 //!   escrow/enforcement adapter for the freeze/thaw path. See BUILD_LOG.md.)
-//! - Over-cap payments and ANY policy/limit change freeze as a hash-bound
-//!   ticket. Only the owner's signature can thaw that exact ticket; the
-//!   agent key is cryptographically incapable of self-approval.
+//! - Over-cap payments and ANY policy/limit/quorum change freeze as a
+//!   hash-bound ticket. Thaw requires m-of-n distinct approver signatures
+//!   on that exact ticket (default 1-of-1 owner); the agent key is
+//!   cryptographically incapable of self-approval, even if it is
+//!   (mis)configured into the approver set.
 //! - Execution verifies the ticket hash, recipient, mint and expiry
 //!   onchain: recipient-swap, amount-swap and replay all fail.
 
@@ -30,9 +32,12 @@ pub const WINDOW_SECS: i64 = 86_400;
 /// hash(recipient || purpose_hash). See VelocitySlot limits below.
 pub const MAX_VELOCITY_SLOTS: usize = 4;
 pub const MAX_VELOCITY_WINDOW_SECS: i64 = 86_400;
+/// Bounded approver set for m-of-n quorum thaw.
+pub const MAX_APPROVERS: usize = 5;
 
 pub const KIND_PAYMENT: u8 = 0;
 pub const KIND_POLICY: u8 = 1;
+pub const KIND_QUORUM: u8 = 2;
 
 pub const STATUS_FROZEN: u8 = 0;
 pub const STATUS_THAWED: u8 = 1;
@@ -53,6 +58,8 @@ pub mod thaw_vault {
         velocity_window_secs: i64,
         velocity_threshold: u64,
         allowlist: Vec<Pubkey>,
+        approvers: Vec<Pubkey>,
+        quorum: u8,
     ) -> Result<()> {
         require!(allowlist.len() <= MAX_ALLOWLIST, ThawError::AllowlistTooBig);
         require!(per_tx_cap > 0 && daily_cap >= per_tx_cap, ThawError::BadCaps);
@@ -68,6 +75,14 @@ pub mod thaw_vault {
             velocity_window_secs == 0 || velocity_threshold >= per_tx_cap,
             ThawError::BadCaps
         );
+        // Quorum: empty approvers + quorum 0 = legacy 1-of-1 owner thaw.
+        let (approvers, quorum) = if approvers.is_empty() {
+            require!(quorum <= 1, ThawError::BadQuorum);
+            (vec![ctx.accounts.owner.key()], 1u8)
+        } else {
+            (approvers, quorum)
+        };
+        validate_quorum(&approvers, quorum, &agent)?;
         let now = Clock::get()?.unix_timestamp;
         let vault = &mut ctx.accounts.vault;
         vault.owner = ctx.accounts.owner.key();
@@ -89,6 +104,12 @@ pub mod thaw_vault {
         vault.velocity_window_secs = velocity_window_secs;
         vault.velocity_threshold = velocity_threshold;
         vault.velocity_slots = [VelocitySlot::default(); MAX_VELOCITY_SLOTS];
+        vault.approvers = [Pubkey::default(); MAX_APPROVERS];
+        for (i, pk) in approvers.iter().enumerate() {
+            vault.approvers[i] = *pk;
+        }
+        vault.approvers_len = approvers.len() as u8;
+        vault.quorum = quorum;
         emit!(VaultInitialized {
             vault: vault.key(),
             owner: vault.owner,
@@ -224,6 +245,12 @@ pub mod thaw_vault {
         ticket.new_per_tx_cap = 0;
         ticket.new_daily_cap = 0;
         ticket.bump = ctx.bumps.ticket;
+        ticket.approvals = [Pubkey::default(); MAX_APPROVERS];
+        ticket.approvals_len = 0;
+        ticket.quorum_required = vault.quorum;
+        ticket.new_approvers = [Pubkey::default(); MAX_APPROVERS];
+        ticket.new_approvers_len = 0;
+        ticket.new_quorum = 0;
         emit!(TicketFrozen {
             vault: vault.key(),
             ticket: ticket.key(),
@@ -280,6 +307,12 @@ pub mod thaw_vault {
         ticket.new_per_tx_cap = new_per_tx_cap;
         ticket.new_daily_cap = new_daily_cap;
         ticket.bump = ctx.bumps.ticket;
+        ticket.approvals = [Pubkey::default(); MAX_APPROVERS];
+        ticket.approvals_len = 0;
+        ticket.quorum_required = vault.quorum;
+        ticket.new_approvers = [Pubkey::default(); MAX_APPROVERS];
+        ticket.new_approvers_len = 0;
+        ticket.new_quorum = 0;
         emit!(TicketFrozen {
             vault: vault.key(),
             ticket: ticket.key(),
@@ -293,8 +326,66 @@ pub mod thaw_vault {
         Ok(())
     }
 
-    /// Human thaw: owner signature approves that exact ticket hash.
-    /// The agent key cannot call this (owner constraint).
+    /// Freeze an approver-set/quorum change. Changing who can thaw is
+    /// itself thaw-gated by the CURRENT quorum: an agent cannot lower
+    /// the quorum or add itself as approver unilaterally.
+    pub fn propose_quorum_change(
+        ctx: Context<ProposePolicyChange>,
+        new_approvers: Vec<Pubkey>,
+        new_quorum: u8,
+        expiry: i64,
+    ) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        require!(expiry > now, ThawError::BadExpiry);
+        let vault = &mut ctx.accounts.vault;
+        validate_quorum(&new_approvers, new_quorum, &vault.agent)?;
+        let nonce = vault.ticket_nonce;
+        vault.ticket_nonce = nonce.checked_add(1).ok_or(ThawError::Overflow)?;
+        let action_hash = quorum_action_hash(
+            &vault.key(), nonce, &new_approvers, new_quorum, expiry, vault.policy_version,
+        );
+        let ticket = &mut ctx.accounts.ticket;
+        ticket.vault = vault.key();
+        ticket.nonce = nonce;
+        ticket.kind = KIND_QUORUM;
+        ticket.status = STATUS_FROZEN;
+        ticket.amount = 0;
+        ticket.recipient = Pubkey::default();
+        ticket.mint = vault.mint;
+        ticket.purpose_hash = [0u8; 32];
+        ticket.action_hash = action_hash;
+        ticket.expiry = expiry;
+        ticket.policy_version = vault.policy_version;
+        ticket.created_at = now;
+        ticket.new_per_tx_cap = 0;
+        ticket.new_daily_cap = 0;
+        ticket.bump = ctx.bumps.ticket;
+        ticket.approvals = [Pubkey::default(); MAX_APPROVERS];
+        ticket.approvals_len = 0;
+        ticket.quorum_required = vault.quorum;
+        ticket.new_approvers = [Pubkey::default(); MAX_APPROVERS];
+        for (i, pk) in new_approvers.iter().enumerate() {
+            ticket.new_approvers[i] = *pk;
+        }
+        ticket.new_approvers_len = new_approvers.len() as u8;
+        ticket.new_quorum = new_quorum;
+        emit!(TicketFrozen {
+            vault: vault.key(),
+            ticket: ticket.key(),
+            nonce,
+            kind: KIND_QUORUM,
+            amount: 0,
+            recipient: Pubkey::default(),
+            action_hash,
+            expiry,
+        });
+        Ok(())
+    }
+
+    /// Human thaw (one approver signature): records a distinct approver
+    /// for that exact ticket hash; the ticket thaws only when the
+    /// snapshotted m-of-n quorum is met. The agent key can never
+    /// approve, even if present in the approver set.
     pub fn thaw(ctx: Context<Thaw>, expected_action_hash: [u8; 32]) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let ticket = &mut ctx.accounts.ticket;
@@ -309,13 +400,38 @@ pub mod thaw_vault {
             ticket.policy_version == ctx.accounts.vault.policy_version,
             ThawError::StalePolicyVersion
         );
-        ticket.status = STATUS_THAWED;
-        emit!(TicketThawed {
-            vault: ctx.accounts.vault.key(),
+        let approver = ctx.accounts.approver.key();
+        let vault = &ctx.accounts.vault;
+        require!(approver != vault.agent, ThawError::AgentCannotApprove);
+        require!(
+            vault.approvers[..vault.approvers_len as usize].contains(&approver),
+            ThawError::NotApprover
+        );
+        require!(
+            !ticket.approvals[..ticket.approvals_len as usize].contains(&approver),
+            ThawError::DuplicateApproval
+        );
+        let idx = ticket.approvals_len as usize;
+        require!(idx < MAX_APPROVERS, ThawError::QuorumNotMet);
+        ticket.approvals[idx] = approver;
+        ticket.approvals_len += 1;
+        emit!(TicketApproved {
+            vault: vault.key(),
             ticket: ticket.key(),
             nonce: ticket.nonce,
-            action_hash: ticket.action_hash,
+            approver,
+            approvals: ticket.approvals_len,
+            quorum_required: ticket.quorum_required,
         });
+        if ticket.approvals_len >= ticket.quorum_required {
+            ticket.status = STATUS_THAWED;
+            emit!(TicketThawed {
+                vault: vault.key(),
+                ticket: ticket.key(),
+                nonce: ticket.nonce,
+                action_hash: ticket.action_hash,
+            });
+        }
         Ok(())
     }
 
@@ -326,6 +442,7 @@ pub mod thaw_vault {
         let ticket = &mut ctx.accounts.ticket;
         require!(ticket.kind == KIND_PAYMENT, ThawError::WrongKind);
         require!(ticket.status == STATUS_THAWED, ThawError::NotThawed);
+        require!(ticket.approvals_len >= ticket.quorum_required, ThawError::QuorumNotMet);
         require!(now <= ticket.expiry, ThawError::TicketExpired);
         require!(
             ctx.accounts.recipient_token.owner == ticket.recipient,
@@ -383,22 +500,37 @@ pub mod thaw_vault {
         Ok(())
     }
 
-    /// Apply a thawed policy-change ticket. Bumps policy_version, which
-    /// invalidates any other tickets frozen under the old policy.
+    /// Apply a thawed policy/quorum-change ticket. Bumps policy_version,
+    /// which invalidates any other tickets frozen under the old policy.
     pub fn apply_policy_change(ctx: Context<ApplyPolicyChange>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let ticket = &mut ctx.accounts.ticket;
-        require!(ticket.kind == KIND_POLICY, ThawError::WrongKind);
-        require!(ticket.status == STATUS_THAWED, ThawError::NotThawed);
-        require!(now <= ticket.expiry, ThawError::TicketExpired);
-        let recomputed = policy_action_hash(
-            &ticket.vault,
-            ticket.nonce,
-            ticket.new_per_tx_cap,
-            ticket.new_daily_cap,
-            ticket.expiry,
-            ticket.policy_version,
+        require!(
+            ticket.kind == KIND_POLICY || ticket.kind == KIND_QUORUM,
+            ThawError::WrongKind
         );
+        require!(ticket.status == STATUS_THAWED, ThawError::NotThawed);
+        require!(ticket.approvals_len >= ticket.quorum_required, ThawError::QuorumNotMet);
+        require!(now <= ticket.expiry, ThawError::TicketExpired);
+        let recomputed = if ticket.kind == KIND_POLICY {
+            policy_action_hash(
+                &ticket.vault,
+                ticket.nonce,
+                ticket.new_per_tx_cap,
+                ticket.new_daily_cap,
+                ticket.expiry,
+                ticket.policy_version,
+            )
+        } else {
+            quorum_action_hash(
+                &ticket.vault,
+                ticket.nonce,
+                &ticket.new_approvers[..ticket.new_approvers_len as usize],
+                ticket.new_quorum,
+                ticket.expiry,
+                ticket.policy_version,
+            )
+        };
         require!(recomputed == ticket.action_hash, ThawError::ActionHashMismatch);
 
         let vault = &mut ctx.accounts.vault;
@@ -406,8 +538,24 @@ pub mod thaw_vault {
             ticket.policy_version == vault.policy_version,
             ThawError::StalePolicyVersion
         );
-        vault.per_tx_cap = ticket.new_per_tx_cap;
-        vault.daily_cap = ticket.new_daily_cap;
+        if ticket.kind == KIND_QUORUM {
+            validate_quorum(
+                &ticket.new_approvers[..ticket.new_approvers_len as usize],
+                ticket.new_quorum,
+                &vault.agent,
+            )?;
+            vault.approvers = ticket.new_approvers;
+            vault.approvers_len = ticket.new_approvers_len;
+            vault.quorum = ticket.new_quorum;
+            emit!(QuorumChanged {
+                vault: vault.key(),
+                approvers_len: vault.approvers_len,
+                quorum: vault.quorum,
+            });
+        } else {
+            vault.per_tx_cap = ticket.new_per_tx_cap;
+            vault.daily_cap = ticket.new_daily_cap;
+        }
         vault.policy_version = vault
             .policy_version
             .checked_add(1)
@@ -459,6 +607,14 @@ pub mod thaw_vault {
 
     /// Owner rotates/revokes the agent key.
     pub fn set_agent(ctx: Context<OwnerOnly>, new_agent: Pubkey) -> Result<()> {
+        // Rotating the agent must not brick quorum (agent approvals never
+        // count, so quorum must remain reachable without the agent).
+        let vault = &ctx.accounts.vault;
+        validate_quorum(
+            &vault.approvers[..vault.approvers_len as usize],
+            vault.quorum,
+            &new_agent,
+        )?;
         ctx.accounts.vault.agent = new_agent;
         Ok(())
     }
@@ -532,6 +688,48 @@ fn policy_action_hash(
     .to_bytes()
 }
 
+fn validate_quorum(approvers: &[Pubkey], quorum: u8, agent: &Pubkey) -> Result<()> {
+    require!(
+        !approvers.is_empty() && approvers.len() <= MAX_APPROVERS,
+        ThawError::BadQuorum
+    );
+    require!(quorum >= 1 && (quorum as usize) <= approvers.len(), ThawError::BadQuorum);
+    let mut countable = 0usize;
+    for (i, pk) in approvers.iter().enumerate() {
+        require!(*pk != Pubkey::default(), ThawError::BadQuorum);
+        require!(!approvers[..i].contains(pk), ThawError::BadQuorum);
+        if pk != agent {
+            countable += 1;
+        }
+    }
+    // Agent approvals never count, so quorum must be reachable without it.
+    require!((quorum as usize) <= countable, ThawError::BadQuorum);
+    Ok(())
+}
+
+fn quorum_action_hash(
+    vault: &Pubkey,
+    nonce: u64,
+    approvers: &[Pubkey],
+    quorum: u8,
+    expiry: i64,
+    policy_version: u64,
+) -> [u8; 32] {
+    let mut parts: Vec<&[u8]> = vec![b"thaw-quorum-v1", vault.as_ref()];
+    let nonce_b = nonce.to_le_bytes();
+    let expiry_b = expiry.to_le_bytes();
+    let pv_b = policy_version.to_le_bytes();
+    let quorum_b = [quorum];
+    parts.push(&nonce_b);
+    for pk in approvers {
+        parts.push(pk.as_ref());
+    }
+    parts.push(&quorum_b);
+    parts.push(&expiry_b);
+    parts.push(&pv_b);
+    hashv(&parts).to_bytes()
+}
+
 fn velocity_key_hash(recipient: &Pubkey, purpose_hash: &[u8; 32]) -> [u8; 32] {
     hashv(&[b"thaw-velocity-v1", recipient.as_ref(), purpose_hash]).to_bytes()
 }
@@ -560,10 +758,16 @@ pub struct Vault {
     pub velocity_window_secs: i64,
     pub velocity_threshold: u64,
     pub velocity_slots: [VelocitySlot; MAX_VELOCITY_SLOTS],
+    // Quorum fields appended (account grew again: pre-quorum vaults are
+    // not readable by this program version — fresh vault, devnet proto).
+    pub approvers: [Pubkey; MAX_APPROVERS],
+    pub approvers_len: u8,
+    pub quorum: u8,
 }
 impl Vault {
     pub const SPACE: usize = 8 + 32 * 3 + 8 * 2 + 8 + 8 + 1 + 8 + 8 + 32 * MAX_ALLOWLIST + 1 + 1
-        + 8 + 8 + VelocitySlot::SPACE * MAX_VELOCITY_SLOTS;
+        + 8 + 8 + VelocitySlot::SPACE * MAX_VELOCITY_SLOTS
+        + 32 * MAX_APPROVERS + 1 + 1;
 
     /// Pick the slot for `key_hash`: its live slot if present, else an
     /// empty/expired slot to reuse. If every slot holds a different live
@@ -617,10 +821,18 @@ pub struct Ticket {
     pub new_per_tx_cap: u64,
     pub new_daily_cap: u64,
     pub bump: u8,
+    // Quorum snapshot + recorded approvals (appended).
+    pub approvals: [Pubkey; MAX_APPROVERS],
+    pub approvals_len: u8,
+    pub quorum_required: u8,
+    pub new_approvers: [Pubkey; MAX_APPROVERS],
+    pub new_approvers_len: u8,
+    pub new_quorum: u8,
 }
 impl Ticket {
     pub const SPACE: usize =
-        8 + 32 + 8 + 1 + 1 + 8 + 32 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 8 + 1;
+        8 + 32 + 8 + 1 + 1 + 8 + 32 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 8 + 1
+        + 32 * MAX_APPROVERS + 1 + 1 + 32 * MAX_APPROVERS + 1 + 1;
 }
 
 // ---------- Contexts ----------
@@ -700,8 +912,8 @@ pub struct ProposePolicyChange<'info> {
 
 #[derive(Accounts)]
 pub struct Thaw<'info> {
-    #[account(address = vault.owner @ ThawError::NotOwner)]
-    pub owner: Signer<'info>,
+    /// Any approver-set member (checked in handler; agent rejected).
+    pub approver: Signer<'info>,
     #[account(seeds = [b"vault", vault.owner.as_ref(), vault.mint.as_ref()], bump = vault.bump)]
     pub vault: Account<'info, Vault>,
     #[account(mut, constraint = ticket.vault == vault.key() @ ThawError::WrongVault)]
@@ -806,6 +1018,21 @@ pub struct TicketThawed {
     pub action_hash: [u8; 32],
 }
 #[event]
+pub struct TicketApproved {
+    pub vault: Pubkey,
+    pub ticket: Pubkey,
+    pub nonce: u64,
+    pub approver: Pubkey,
+    pub approvals: u8,
+    pub quorum_required: u8,
+}
+#[event]
+pub struct QuorumChanged {
+    pub vault: Pubkey,
+    pub approvers_len: u8,
+    pub quorum: u8,
+}
+#[event]
 pub struct TicketExecuted {
     pub vault: Pubkey,
     pub ticket: Pubkey,
@@ -882,4 +1109,14 @@ pub enum ThawError {
     NotOwner,
     #[msg("ticket belongs to another vault")]
     WrongVault,
+    #[msg("bad quorum configuration")]
+    BadQuorum,
+    #[msg("signer is not in the approver set")]
+    NotApprover,
+    #[msg("approver has already approved this ticket")]
+    DuplicateApproval,
+    #[msg("agent cannot approve its own ticket")]
+    AgentCannotApprove,
+    #[msg("quorum not met")]
+    QuorumNotMet,
 }
