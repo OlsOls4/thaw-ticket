@@ -98,6 +98,19 @@ the repo. Devnet/demo, unaudited, no real funds.</p>
 <p class="fine"><a href="https://github.com/OlsOls4/thaw-ticket/tree/main/integrations/mcp">MCP adapter: drop-in for Claude/Cursor-style clients, 16 agent tools, no approve tool; delegated sub-caps for multi-agent teams (parent grants child a narrower envelope, parent cannot approve child tickets), devnet E2E verified</a> · <a href="https://github.com/OlsOls4/thaw-ticket/tree/main/examples/quickstart-10min">10-minute quickstart: MCP + delegated sub-caps, offline arc then devnet</a> · <a href="https://github.com/OlsOls4/thaw-ticket/tree/main/sdk">SDK quickstarts</a> ·
 <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/docs/SECURITY.md">Threat model, residual risks + disclosure</a></p>
 
+<h2>Synthetic partner simulation (labelled synthetic)</h2>
+<p class="sub" style="font-size:16px">We don't wait on design partners to learn
+how the gate behaves. Four <b>simulated</b> personas — x402 merchant, coding
+agent, trading agent, multi-agent parent/children — ran 30 simulated days
+(3,243 attempts) against the SDK gate: <b>12.4% freeze rate, 3.5%
+false-freeze, 0 breaches</b> in 195 attack attempts, max bounded loss
+$112/episode, receipt abuse rejected 59/59. <b>Synthetic evidence only</b> —
+not traction, users, partners, or revenue; assumptions and limits are
+published with the harness.</p>
+<p class="fine"><a href="https://github.com/OlsOls4/thaw-ticket/blob/main/simulation/results.md">Synthetic simulation results</a> ·
+<a href="https://github.com/OlsOls4/thaw-ticket/blob/main/simulation/README.md">Assumptions + metric definitions</a> ·
+<code>node simulation/sim.mjs</code> (seeded, deterministic, re-runnable)</p>
+
 <h2>Join the design-partner list</h2>
 <p class="sub" style="font-size:16px">Devnet pilot first. Mainnet only after audit.
 Tell us what your agent buys and we'll invite the highest-spend builders first —

@@ -42,6 +42,7 @@ amount/recipient (recipient-swap and replay are rejected onchain).
 | Self-Approval Resistance benchmark | `benchmark/` | Simulation AND live devnet matrix: Thaw **7 blocked / 1 bounded / 0 breached** of 8 attacks, controls 2/2 (see below) |
 | SDK (`thaw-ticket` 0.1.0, npm-ready, unpublished) | `sdk/` | `createGate`/`createAgentClient` (no approve method)/`createOwnerClient`/`createChildClient` (delegated sub-caps)/`verifyReceipt`, types, merchant + agent quickstarts, tarball smoke-tested |
 | Thaw Conformance suite | `conformance/` | 18 vectors / 5 levels other x402 stacks can run against their own implementation: portable merchant-verifiable receipt, hash-bound exact action, policy-change freeze, replay/expiry/self-approval rejection, split-payment velocity aggregation |
+| Synthetic partner simulation | `simulation/` | **Synthetic, labelled**: 4 simulated personas (x402 merchant, coding agent, trading agent, multi-agent parent/children), 30 simulated days, seeded/deterministic vs SDK gate — freeze/false-freeze rates, thaw latency, bounded loss, receipt verify. Not traction/users/revenue; assumptions published in `simulation/README.md`, results in `simulation/results.md` |
 | Attack lab | `landing/lab.html` + `landing/lab-logic.mjs` | 8 novel attacks beyond the benchmark (split-payment frozen at aggregate by rolling velocity window, slow-drip residual bounded by daily cap, unit swap, recipient lookalike, policy mid-flight, mutated-nonce replay, expiry race, quorum spoof, rounding) vs simulated in-browser gate; receipt export + offline verify; outcomes pinned in `tests/lab.test.mjs` |
 
 Devnet proof: execute tx
@@ -56,6 +57,7 @@ node examples/merchant-verify.mjs          # 5-min seller integration (demo)
 node examples/agent-flow.mjs               # 5-min agent integration (demo backend)
 node examples/quickstart-10min/run.mjs     # 10-min MCP + sub-caps arc (offline; --devnet for real vault)
 node conformance/run.mjs --adapter reference  # conformance suite vs our gate (18/18)
+node simulation/sim.mjs                    # SYNTHETIC partner simulation (labelled; not traction)
 cd sdk && npm test && npm pack --dry-run      # SDK tests + tarball contents
 npm run demo                               # real-UI demo, DEVNET banner
 cd integrations && npm test                # client + MCP + SAK plugin tests

@@ -68,12 +68,30 @@ not started; planned <b>15 Mar–12 Apr 2027</b>.</p>
 <td class="n">7 / 1 / 0</td><td><a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/devnet-results.md">benchmark/devnet-results.md</a> (explorer txs) · <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/benchmark/BENCHMARK.md">simulation methodology</a></td></tr>
 <tr><td>Conformance suite discrimination<span class="d">18 vectors / 5 levels. Broken adapters must fail exactly where designed.</span></td>
 <td class="n">18/18</td><td><a href="https://github.com/OlsOls4/thaw-ticket/blob/main/conformance/CONFORMANCE.md">conformance/CONFORMANCE.md</a> · run <code>node conformance/run.mjs --adapter reference</code> in a clone</td></tr>
-<tr><td>Devnet program tests</td><td class="n">33/33 + 17/17 + 31/31 + 39/39</td><td><a href="https://github.com/OlsOls4/thaw-ticket">Repo</a> — thaw-vault suite + onchain velocity suite + m-of-n quorum suite + velocity-change suite (params freeze under quorum, agent cannot approve, bounds, aggregates carry across weaken/shorten/disable, expiry; program upgraded 22 Dec); root tests 47/47, integrations 15/15; delegated sub-caps devnet E2E 16/16 (parent grants child narrower envelope, parent cannot approve child ticket, revocation holds in-flight; registry MCP-local, onchain child registry sprint work)</td></tr>
+<tr><td>Devnet program tests</td><td class="n">33/33 + 17/17 + 31/31 + 39/39</td><td><a href="https://github.com/OlsOls4/thaw-ticket">Repo</a> — thaw-vault suite + onchain velocity suite + m-of-n quorum suite + velocity-change suite (params freeze under quorum, agent cannot approve, bounds, aggregates carry across weaken/shorten/disable, expiry; program upgraded 22 Dec); root tests 53/53, integrations 15/15; delegated sub-caps devnet E2E 16/16 (parent grants child narrower envelope, parent cannot approve child ticket, revocation holds in-flight; registry MCP-local, onchain child registry sprint work)</td></tr>
 <tr><td>Real-UI demo</td><td class="n">39s</td><td><a href="./">Landing page video</a> — devnet demo, simulated settlement, demo burner, captions burned in</td></tr>
 </table>
 <p class="fine">The one BOUNDED benchmark result, stated plainly: a leaked agent
 key can still spend up to the daily cap to allowlisted recipients until the
 owner pauses/rotates. Residual risks: <a href="https://github.com/OlsOls4/thaw-ticket/blob/main/docs/SECURITY.md">docs/SECURITY.md</a>.</p>
+
+<h2>Synthetic partner simulation — NOT traction (23 Dec 2026)</h2>
+<div class="card">
+<p><b>Synthetic, labelled:</b> four simulated personas (x402 merchant,
+coding agent, trading agent, multi-agent parent/children) ran 30 simulated
+days against the SDK gate — 3,243 attempts, 12.4% freeze rate, 3.5%
+false-freeze rate, 0 breaches in 195 attack attempts, max bounded loss
+$112/episode, thaw latency median 3.7 min, receipt abuse rejected 59/59.
+Seeded and deterministic; assumptions published.</p>
+<p>This is gate-behaviour evidence under invented workloads. It is
+<b>not</b> traction, users, partners, LOIs, wallets, or revenue, and it
+does not move the traction zeros above or the honest ~7.0 self-score.
+The plan does not wait on design partners: replies are welcome if they
+arrive, synthetic/web routes supply partner-shaped data meanwhile.</p>
+<p><a href="https://github.com/OlsOls4/thaw-ticket/blob/main/simulation/results.md">simulation/results.md</a> ·
+<a href="https://github.com/OlsOls4/thaw-ticket/blob/main/simulation/README.md">assumptions + definitions</a> ·
+re-run: <code>node simulation/sim.mjs</code></p>
+</div>
 
 <h2>Definitions (anti-inflation)</h2>
 <div class="card">

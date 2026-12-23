@@ -326,3 +326,20 @@ integrations 12/12 (8 prior + 4 fuzz), thaw-vault devnet suite re-run
 - Honest limits: re-anchoring extends aggregation after a param
   change (conservative, stated); anchored-window/rotation residuals
   unchanged, daily-cap bounded; unaudited.
+
+## 23 Dec 2026 — synthetic partner simulation (no-humans rule)
+- simulation/ harness: 4 synthetic personas (x402 merchant seller,
+  coding-agent buyer, trading agent, multi-agent parent/children),
+  30 simulated days each vs SDK gate, seeded/deterministic
+  (seed 20261223 + sensitivity 1-3), human 2-of-2 quorum with sampled
+  thaw latency. Labelled SYNTHETIC everywhere: not traction/users/
+  revenue. Results: 3,243 attempts, freeze 12.43%, legit freeze
+  10.7%, false-freeze 3.54% (103/108 daily-cap sizing), 0 breaches/
+  195 attacks, bounded loss max $112/episode median $45, thaw latency
+  med 3.67/p95 8.58 min, 22 expired, receipt verify 100%, abuse
+  rejected 59/59, self/parent approval blocked 43/43, policy changes
+  frozen 27/27. Finding: 103 thawed-then-execute-rejected (daily cap
+  hard bound a thaw cannot override).
+- Tests: root 53/53 (3 new simulation tests: determinism, synthetic
+  labelling, no-breach/bounded-loss pins).
+- Score ~7.0 unchanged: synthetic evidence, no traction movement.
